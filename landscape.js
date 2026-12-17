@@ -232,16 +232,33 @@ function refreshControls(){
  for(const [a,n] of Object.entries({jump:'跳跃',duck:'蹲下',med:'治疗',reload:'换弹',aim:'开镜',use:'搜索'}))setGlyph(byAct(a),a,n);
  setGlyph(byAct('fire'),'fire','开火',false);setGlyph($('leftShot'),'fire','左手开火',false);
 }
+const scopeScale=[1,1.08,.61];
+const defaultTune=Object.freeze({touch:100,motion:100,pull:100,tilt:100,filter:'balanced'});
+const gunTune=(id=pref.gun)=>pref.aimTuning?.[id]??defaultTune;
+function swipeCurve(speed,z){
+ if(pref.steadyTurn)return 1;
+ const fast=clamp((speed-.55)/1.43,0,1);
+ const hip=.89+.11*clamp(speed/.46,0,1)+.52*fast*fast*(3-2*fast);
+ // Keep the centre linear for sustained tracking, with a small boost only on fast swipes.
+ return hip+(1+.055*fast*fast-hip)*z
+}
+function triggerBlend(value,dt){
+ const target=fire&&!game.action?1:0;
+ if(value==null)return target;
+ const out=target+(value-target)*Math.exp(-dt*(target?48:32));
+ return Math.abs(out-target)<.003?target:out
+}
+
 // Screen-relative angular rate. Keep the device's absolute heading out of the game.
 const gyro=(()=>{
  const defaults={gyroMode:'off',gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false,gyroBias:[0,0]};
  let listening=false,ready=false,requestId=0,watchdog=0,calibration=null,[biasX,biasY]=pref.gyroBias??defaults.gyroBias;
- let lastValid=0,last=null,angle=null,filteredX=0,filteredY=0,lastDot=0;
+ let gyroFireBlend=null,lastValid=0,last=null,angle=null,filteredX=0,filteredY=0,lastDot=0;
  let message='',retry=false,permitted=false,renewing=false;
  const mode=()=>pref.gyroMode||'off';
  const preview=()=>dialog==='settings'&&!!$('gyroPanel')&&!$('gyroPanel').closest('section').hidden;
  function reset(){
-  last=angle=null;filteredX=filteredY=lastDot=0;
+  gyroFireBlend=null;last=angle=null;filteredX=filteredY=lastDot=0;
   if($('gyroDot'))$('gyroDot').style.transform=''
  }
  function status(text,again=false){
@@ -322,13 +339,15 @@ const gyro=(()=>{
  }
   // Filter each axis independently so vertical recoil control cannot amplify lateral noise.
   // Stop promptly at rest and discard the old tail on a direction reversal.
-  function smooth(rate,previous,dt){
-   const speed=Math.abs(rate);
-   if(speed<.18)return 0;
-   const gain=clamp((speed-.18)/.39,0,1);
+  function smooth(rate,previous,dt,profile){
+   const speed=Math.abs(rate),stable=profile==='stable',fast=profile==='quick';
+   const floor=stable?.26:fast?.10:.15;
+   if(speed<=floor)return 0;
+   const gain=clamp((speed-floor)/(stable?.49:fast?.22:.33),0,1);
    const target=rate*gain*gain*(3-2*gain);
-   if(previous*target<0)previous=0;
-   const response=52+Math.min(140,8*speed);
+   const reversed=previous*target<0;
+   if(reversed)previous=0;
+   const response=(stable?31:fast?90:51)+Math.min(180,speed*(stable?9:14))+(reversed?52:0);
    return previous+(target-previous)*(1-Math.exp(-dt*response))
   }
  function sample(e){
@@ -362,18 +381,21 @@ const gyro=(()=>{
    return
   }
   const isActive=test||mode()==='always'||(ads&&!game.action);
-  if(!isActive){filteredX=filteredY=0;return}
+  if(!isActive){gyroFireBlend=0;filteredX=filteredY=0;return}
   const x=r.alpha-biasX,y=r.beta-biasY;
   // Device X points up in landscape-primary on portrait-native phones.
   const pitch=dir===90?-y:dir===270?y:dir===180?-x:x;
   const yaw=dir===90?-x:dir===270?x:dir===180?y:-y;
-  filteredX=smooth(yaw,filteredX,dt);filteredY=smooth(pitch,filteredY,dt);
-  const zoom=test?(mode()==='ads'?1:0):game.aim;
-  const scope=[1,1.08,.61][pref.gun];
-  const hip=pref.gyroHip??defaults.gyroHip,scoped=(pref.gyroAds??defaults.gyroAds)*scope;
-  const gain=(mode()==='ads'?scoped:hip+(scoped-hip)*zoom)*.01*(!test&&fire?(pref.gyroFire??100)/100:1);
+  const tuning=gunTune();
+  filteredX=smooth(yaw,filteredX,dt,tuning.filter);filteredY=smooth(pitch,filteredY,dt,tuning.filter);
+  const zoom=test?(mode()==='ads'?1:0):scopeBlend(game);
+  const scoped=(pref.gyroAds??defaults.gyroAds)*scopeScale[pref.gun]*tuning.motion*.01;
+  const hip=pref.gyroHip??defaults.gyroHip;
+  gyroFireBlend=test?0:triggerBlend(gyroFireBlend,dt);
+  const gain=(mode()==='ads'?scoped:hip+(scoped-hip)*zoom)*.01*(1+gyroFireBlend*((pref.gyroFire??100)*.01-1));
+  const vertical=1+(tuning.tilt*.01-1)*(test?0:game.aim)*gyroFireBlend;
   const dx=filteredX*gain*(pref.gyroFlipX?-1:1);
-  const dy=filteredY*gain*(pref.gyroVert??100)*.01*(pref.gyroFlipY?-1:1);
+  const dy=filteredY*gain*(pref.gyroVert??100)*.01*vertical*(pref.gyroFlipY?-1:1);
   if(test){
    if(now-lastDot>32){
     lastDot=now;
@@ -382,8 +404,7 @@ const gyro=(()=>{
    return
   }
   const step=pi/180*dt;
-  game.yaw=wrap(game.yaw+dx*step);game.pitch=clamp(game.pitch+dy*step,-1.35,1.35);
-  if(dy<0)game.breath=Math.max(0,game.breath+dy*step)
+  adjustView(game,dx*step,dy*step)
  }
  function restore(){stop();delete pref.gyroNeedsTap;biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
  window.addEventListener('pagehide',stop);
@@ -401,7 +422,8 @@ function phoneSettings(){
  choice('lockRun','上滑锁定跑步',[[false,'关闭'],[true,'开启']],!!pref.lockRun)+
  choice('noAssist','瞄准减速',[[true,'关闭'],[false,'开启']],!!pref.noAssist)+
  choice('leftShot','左手开火键',[[false,'隐藏'],[true,'显示']],pref.leftShot!==false);
- const speed=slide('mobileSens','转向灵敏度',pref.mobileSens??pref.sens)+slide('mobileAds','开镜灵敏度',pref.mobileAds??pref.adsSens??60,15,110)+slide('fireSens','开火灵敏度',pref.fireSens??95,40,140)+choice('steadyTurn','转向曲线',[[false,'滑动加速'],[true,'固定速度']],!!pref.steadyTurn);
+ const speed=slide('mobileSens','转向灵敏度',pref.mobileSens??pref.sens)+slide('mobileAds','开镜灵敏度',pref.mobileAds??pref.adsSens??60,15,110)+slide('fireSens','开火灵敏度',pref.fireSens??95,40,140)+choice('steadyTurn','转向曲线',[[false,'滑动加速'],[true,'固定速度']],!!pref.steadyTurn)+
+ choice('zoomTiming','开镜变速',[['gradual','渐进'],['instant','即时'],['late','后段']],pref.zoomTiming??'gradual')+'<button id="openTune">分枪跟枪调校　›</button>';
  const view=slide('hudSize','按键大小',pref.hudSize??100,85,120,5)+slide('hudAlpha','按键不透明度',pref.hudAlpha??85,45,100,5)+slide('vol','音效音量',pref.muted?0:pref.vol,0,100)+'<button id="moveKeys">自定义按键位置　›</button>';
  const motion='<div id="gyroPanel">'+
   choice('gyroMode','启用方式',[['off','关闭'],['ads','仅开镜'],['always','始终开启']],pref.gyroMode??'off')+
@@ -410,22 +432,46 @@ function phoneSettings(){
   slide('gyroAds','开镜灵敏度',pref.gyroAds??gyro.defaults.gyroAds,25,400,5)+
   slide('gyroFire','开火倍率 %',pref.gyroFire??100,40,200,5)+slide('gyroVert','垂直倍率 %',pref.gyroVert??100,40,200,5)+
   choice('gyroFlipX','左右方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipX)+choice('gyroFlipY','上下方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipY);
- const tabs=['操作方式','灵敏度','界面与声音','陀螺仪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','滑动加速方便快速转身，慢拖便于微调。开镜和开火灵敏度按比例叠加，100 表示保持原速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','建议先用仅开镜。手指转身，轻转手机跟枪，下压控枪。灵敏度 100 为 1 倍，狙击镜自动减速。'];
- show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
+ let tuneIndex=pref.gun;
+ const tracking=()=>{
+  const t=gunTune(tuneIndex);
+  return choice('tuneIndex','枪械',guns.map((g,i)=>[i,g.name]),tuneIndex)+
+   choice('filter','体感响应',[['quick','灵敏'],['balanced','均衡'],['stable','平稳']],t.filter)+
+   slide('tuneTouch','滑动开镜 %',t.touch,50,180,5)+slide('tuneMotion','体感开镜 %',t.motion,50,180,5)+
+   slide('tunePull','滑动压枪 %',t.pull,50,180,5)+slide('tuneTilt','体感压枪 %',t.tilt,50,180,5)
+ };
+ const changeTune=partial=>{
+  pref.aimTuning??=guns.map(()=>({...defaultTune}));
+  pref.aimTuning[tuneIndex]={...gunTune(tuneIndex),...partial};save()
+ };
+ const tuneFields={tuneTouch:'touch',tuneMotion:'motion',tunePull:'pull',tuneTilt:'tilt'};
+
+ const tabs=['操作方式','灵敏度','界面与声音','陀螺仪','跟枪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','渐进随视野缩放变速，即时按下就变速，后段在快开完镜时变速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','建议先用仅开镜。手指转身，轻转手机跟枪，下压控枪。灵敏度 100 为 1 倍，狙击镜自动减速。','只调所选枪械，不切换装备。100% 沿用原灵敏度。压枪倍率仅影响开镜射击时的上下控制。'];
+ show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion,tracking()].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
  const menu=$('padMenu');let tab=0;
  function switchTab(i){
   tab=i;menu.querySelectorAll('[data-tab]').forEach((a,n)=>a.setAttribute('aria-pressed',String(i===n)));
   menu.querySelectorAll('.prefSet').forEach((a,n)=>a.hidden=i!==n);$('panel').scrollTop=0;
-  menu.classList.toggle('gyroPage',i===3);if(i===3)gyro.open();else gyro.stop()
+  menu.classList.toggle('gyroPage',i===3);menu.classList.toggle('trackingPage',i===4);menu.classList.toggle('speedPage',i===1);
+  $('restoreTab').textContent=i===4?'重置这把枪':'恢复本页默认';
+  if(i===3)gyro.open();else gyro.stop()
  }
  menu.onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab!=null)return switchTab(+b.dataset.tab);
   if(b.id==='ok')return back();if(b.id==='moveKeys')return openLayout();
   if(b.id==='gyroTest')return gyro.calibrate();
+  if(b.id==='openTune')return switchTab(4);
+  if(tab===4){
+   if(b.dataset.tune==='tuneIndex')tuneIndex=Number(b.dataset.val);
+   else if(b.dataset.tune==='filter')changeTune({filter:b.dataset.val});
+   else if(b.id==='restoreTab')changeTune(defaultTune);
+   else return;
+   menu.querySelectorAll('.prefGrid')[4].innerHTML=tracking();return
+  }
   if(b.id==='restoreTab'){
    if(tab===3)gyro.restore();
-   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}},gyro.defaults][tab];
+   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false,zoomTiming:'gradual'},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}},gyro.defaults][tab];
    Object.assign(pref,init);save();labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
   }
   if(!b.dataset.tune)return;
@@ -435,6 +481,7 @@ function phoneSettings(){
  };
  menu.oninput=e=>{
   const a=e.target;if(!a.hasAttribute('data-slider'))return;
+  if(tab===4&&tuneFields[a.id]){a.nextElementSibling.textContent=a.value;changeTune({[tuneFields[a.id]]:Number(a.value)});return}
   pref[a.id]=Number(a.value);a.nextElementSibling.textContent=a.value;
   if(a.id==='vol'){pref.muted=false;save();labels()}else{save();if(a.id.startsWith('hud')){refreshControls();syncLayout()}}
  }
@@ -462,7 +509,7 @@ function resetThumbs(){
  fingers.clear();shooters.clear();motionFinger=lookFinger=buttonLook=null;adsLatch=false;
  padNode.style.removeProperty('transform');padNode.classList.remove('boost','locked','arming','moving','primed');
  thumbNode.style.transform='';keyEl.aim.classList.remove('latched');
- if(game){game.quickWait=false;game.runLocked=false;game.sprintPush=false;game.aimSlow=1;game.lockTime=0;game.recoilBurst=0;game.pendingPitch=game.pendingYaw=0;game.moveYaw=game.yaw}
+ if(game){game.fireBlend=0;game.quickWait=false;game.runLocked=false;game.sprintPush=false;game.aimSlow=1;game.lockTime=0;game.recoilBurst=0;game.pendingPitch=game.pendingYaw=0;game.moveYaw=game.yaw}
  for(const b of document.querySelectorAll('#touch .pressed'))b.classList.remove('pressed')
 }
 function capture(e,f){
@@ -549,11 +596,11 @@ function turnSample(f,s){
  if(f.type!=='look'){
   const drift=Math.hypot(x-f.originX,y-f.originY)*ref;
   if(lookFinger!==null){
-   f.originX=x;f.originY=y;f.velocity=null;buttonLook=null;return
+   f.originX=x;f.originY=y;f.vx=f.vy=null;buttonLook=null;return
   }
   if(buttonLook!==f){
    if(buttonLook&&s.timeStamp-buttonLook.lastDrag<105){
-    f.originX=x;f.originY=y;f.velocity=null;return
+    f.originX=x;f.originY=y;f.vx=f.vy=null;return
    }
    if(drift<(buttonLook?6:2.2))return;
    buttonLook=f
@@ -563,20 +610,20 @@ function turnSample(f,s){
  // Coalesced samples sometimes share one timestamp. Never treat those as a 1ms flick.
  const ms=elapsed>=2?Math.min(elapsed,42):(f.interval||8.33);
  if(elapsed>=3&&elapsed<=24)f.interval=ms;
- const speed=Math.min(2.8,len*ref/ms);
- f.velocity=f.velocity==null?speed:f.velocity+(speed-f.velocity)*(1-Math.exp(-ms/23));
- const g=game,zoom=g.aim;
- const fast=clamp((f.velocity-.55)/1.43,0,1);
- const curve=pref.steadyTurn?1:.89+.11*clamp(f.velocity/.46,0,1)+.52*fast*fast*(3-2*fast)*(1-.83*zoom);
- const lens=(pref.mobileAds??pref.adsSens??60)/100*(pref.gun===2?.61:pref.gun===1?1.08:1);
- const slow=(g.aimSlow??1)+(1-(g.aimSlow??1))*clamp((f.velocity-.28)/.55,0,1);
- // Match turn response to the actual change in perspective during the zoom.
- const wide=Math.tan(75*pi/360),tight=Math.tan(g.gun.zoom*pi/360);
- const fraction=zoom<=0?0:zoom>=1?1:(wide-Math.tan((75+(g.gun.zoom-75)*zoom)*pi/360))/(wide-tight);
- const gain=.000113*(pref.mobileSens??pref.sens)*ref*curve*(1+fraction*(lens-1))*(fire?(pref.fireSens??95)/100:1)*slow;
- const pitchDelta=dy*gain*.87;
- g.yaw=wrap(g.yaw+dx*gain);g.pitch=clamp(g.pitch-pitchDelta,-1.35,1.35);
- if(pitchDelta>0)g.breath=Math.max(0,g.breath-pitchDelta);
+ const g=game,z=g.aim,blend=scopeBlend(g),tuning=gunTune();
+ // A diagonal compensation swipe should retain the same horizontal turn speed.
+ const vx=Math.min(2.8,Math.abs(dx)*ref/ms),vy=Math.min(2.8,Math.abs(dy)*ref/ms);
+ const weight=1-Math.exp(-ms/23);
+ f.vx=f.vx==null?vx:f.vx+(vx-f.vx)*weight;
+ f.vy=f.vy==null?vy:f.vy+(vy-f.vy)*weight;
+ const lens=(pref.mobileAds??pref.adsSens??60)*.01*scopeScale[pref.gun]*tuning.touch*.01;
+ const firing=g.fireBlend??Number(fire);
+ const gain=.000113*(pref.mobileSens??pref.sens)*ref*(1+blend*(lens-1))*(1+firing*((pref.fireSens??95)*.01-1));
+ const slow=(g.aimSlow??1)+(1-(g.aimSlow??1))*clamp((f.vx-.24)/.5,0,1);
+ const vertical=1+(tuning.pull*.01-1)*z*firing;
+ const pitch=-dy*gain*.87*swipeCurve(f.vy,z)*vertical;
+ adjustView(g,dx*gain*swipeCurve(f.vx,z)*slow,pitch);
+
  g.swayX=clamp(g.swayX-dx*ref*.000095,-.011,.011);g.swayY=clamp(g.swayY+dy*ref*.00007,-.008,.008)
 }
 window.addEventListener('pointermove',e=>{
@@ -610,6 +657,7 @@ function liftThumb(e){
 }
 for(const name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,liftThumb,true);
 function mobileMotor(g,dt){
+ g.fireBlend=triggerBlend(g.fireBlend,dt);
  const stick=fingers.get(motionFinger);
  if(stick?.arm&&g.sprintPush&&!ads&&!fire&&!g.crouched&&!g.action)g.lockTime+=dt;
  else g.lockTime=0;

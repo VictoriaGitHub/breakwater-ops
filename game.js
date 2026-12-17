@@ -41,8 +41,20 @@ function decodeProfile(raw){
  for(const k of ['muted','fixedPad','quickADS','noAssist','leftShot','lockRun','holdAim','steadyTurn','gyroFlipX','gyroFlipY','gyroNeedsTap']){
   const b=field(k,x=>typeof x==='boolean',k==='muted'?false:undefined);if(b!==undefined)p[k]=b
  }
- for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']],['gyroMode',['off','ads','always']]]){
+ for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']],['gyroMode',['off','ads','always']],['zoomTiming',['gradual','instant','late']]]){
   const v=field(k,x=>choices.includes(x));if(v)p[k]=v
+ }
+ if(o.aimTuning!==undefined){
+  const saved=field('aimTuning',Array.isArray,[]);
+  p.aimTuning=guns.map((_,i)=>{
+   const q=saved[i]||{},t={};
+   for(const k of ['touch','motion','pull','tilt']){
+    const valid=Number.isInteger(q[k])&&q[k]>=50&&q[k]<=180;
+    t[k]=valid?q[k]:100;if(!valid&&q[k]!==undefined)bad=true
+   }
+   t.filter=['quick','balanced','stable'].includes(q.filter)?q.filter:'balanced';
+   return t
+  })
  }
  if(o.gyroBias!==undefined)p.gyroBias=field('gyroBias',q=>Array.isArray(q)&&q.length===2&&q.every(n=>Number.isFinite(n)&&Math.abs(n)<=3),[0,0]);
  if(o.thumbLayout!==undefined){
@@ -235,7 +247,7 @@ function show(name,title,body,closable=true){$('panel').classList.remove('market
 function back(){if(dialog==='settings')gyro.stop();if(dialog==='layout')return closeLayout(false);if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog='';releases.lobbyCheck()}
 function lobby(){pullProgress();manualTurn=false;releaseLandscape();hideRelic();state='lobby';dialog='';$('overlay').hidden=$('play').hidden=true;$('lobby').hidden=false;resize();labels();releases.lobbyCheck(true);if(document.pointerLockElement)document.exitPointerLock()}
 function armory(){gunRoom()}
-function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('陀螺仪','在触控设置开启，轻转手机微调，向下转动压枪')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
+function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('陀螺仪','在触控设置开启，轻转手机微调，向下转动压枪')+row('跟枪调校','在跟枪页分枪调整开镜速度和开火时的纵向灵敏度')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
 function settings(){if(touch)return phoneSettings();pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];save();labels()};$('ok').onclick=back}
 $('help').onclick=guide;$('settings').onclick=settings;$('arms').onclick=$('equipped').onclick=armory;$('home').onclick=()=>{$('start').focus()};
 
@@ -438,13 +450,9 @@ if(g.action){let s=g.action;s.t+=dt;if(s.c&&(dist(s.c,g)>3.15||!clear(g,s.c,.75)
 let aiming=ads&&!g.action;
 if(touch){const rate=aiming?[24,28,19][pref.gun]:26;g.aim+=((aiming?1:0)-g.aim)*(1-Math.exp(-rate*dt));if(Math.abs(g.aim-Number(aiming))<.008)g.aim=Number(aiming);if(g.quickWait&&(!ads||g.aim>=quickAimPoint))g.quickWait=false}
 else g.aim+=((aiming?1:0)-g.aim)*Math.min(1,dt*14);
-if(touch&&(g.pendingPitch||g.pendingYaw)){
- const portion=1-Math.exp(-dt*76),rise=g.pendingPitch*portion;
- g.pitch=clamp(g.pitch+rise,-1.35,1.35);g.yaw=wrap(g.yaw+g.pendingYaw*portion);
- g.breath+=rise*.78;g.pendingPitch-=rise;g.pendingYaw*=1-portion;
- if(Math.abs(g.pendingPitch)+Math.abs(g.pendingYaw)<.000002)g.pendingPitch=g.pendingYaw=0
-}
-let recovery=g.breath*(1-Math.exp(-dt*9));g.breath-=recovery;g.pitch=clamp(g.pitch-recovery,-1.35,1.35);g.recoil*=Math.exp(-dt*9);
+if(touch)mobileReturn(g,dt);
+else{const recovery=g.breath*(1-Math.exp(-dt*9));g.breath-=recovery;g.pitch=clamp(g.pitch-recovery,-1.35,1.35)}
+g.recoil*=Math.exp(-dt*9);
 if(touch)thumbAssist(g,dt);
 if((fire||g.shotQueued>0)&&(!touch||!g.quickWait))shoot();
 for(let e of g.guards){ai(e,dt);if(state!=='playing')return}

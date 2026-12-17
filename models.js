@@ -566,7 +566,7 @@ function animateRig(g){
  let k=touch?1-Math.pow(1-g.aim,1.36):g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running*(touch?blend*blend*(fire?.32:1):1),lean=loading?amount:0,lower=loading?0:amount;
  let step=Math.sin(stride)*swing,up=Math.abs(Math.sin(stride))*swing;
  let aspect=Math.min(1,screenW/screenH*.98),restX=.195*aspect;
- weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*(touch?.031:.048)-.04*fast-.065*lean);
+ weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*(touch?.031-.014*g.aim:.048)-.04*fast-.065*lean);
  weapon.rotation.set(.038*blend+g.recoil*(touch?.042:.056)*blend+lower*.32+lean*.36-fast*.14,.133*blend+fast*(touch?.33:.51)-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
  gunParts.mag.position.y=-.093-(loading?.25*Math.pow(Math.sin(pi*phase),3):0);gunParts.mag.rotation.x=lean*.23;
  gunParts.palm.position.set(lean*.053,-lean*.159,lean*.19);gunParts.palm.rotation.z=lean*.36;

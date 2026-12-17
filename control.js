@@ -326,16 +326,55 @@ function thumbAssist(g,dt){
    const q=x*x+y*y;if(q>=best||!canSeePlayer(e,g))continue;
    best=q
   }
-  desired=1-(1-best)*(ads?.29:.21)
+  // Ease in at the silhouette edge. Strafing targets need less braking.
+  const proximity=(1-best)*(1-best)*(1+2*best);
+  desired=1-proximity*(ads?.20:.21)*(1-.32*Math.min(1,g.walk))
  }
- g.aimSlow=((g.aimSlow??1)-desired)*Math.exp(-dt*25)+desired
+ g.aimSlow=((g.aimSlow??1)-desired)*Math.exp(-dt*(desired>(g.aimSlow??1)?44:24))+desired
+}
+// Zoom interpolation follows the perspective projection at the centre of the screen.
+function scopeBlend(g){
+ const z=g.aim;
+ if(pref.zoomTiming==='instant')return ads&&!g.action?1:0;
+ if(pref.zoomTiming==='late'){
+  const a=clamp((z-.68)/.32,0,1);return a*a*(3-2*a)
+ }
+ if(z<=0||z>=1)return z;
+ const wide=Math.tan(75*pi/360),tight=Math.tan(g.gun.zoom*pi/360);
+ return (wide-Math.tan((75+(g.gun.zoom-75)*z)*pi/360))/(wide-tight)
+}
+function adjustView(g,yaw,pitch){
+ g.yaw=wrap(g.yaw+yaw);g.pitch=clamp(g.pitch+pitch,-1.35,1.35);
+ // During a burst, let downward input counter the retained climb. Cancelling
+ // all spring return here would silently cancel small thumb and gyro corrections.
+ if(pitch<0)g.breath=Math.max(0,g.breath+pitch*(fire?.12:1))
+}
+function mobileReturn(g,dt){
+ // Integrate the impulse and spring together so extra simulation steps do not
+ // change the position reached between successive shots.
+ const r=Math.exp(-dt*10.5),p=g.pendingPitch||0,y=g.pendingYaw||0;
+ let next=g.breath*r,delta=next-g.breath;
+ if(p||y){
+  const impulse=62,tail=Math.exp(-dt*impulse);
+  const returned=p*.78*impulse*(r-tail)/(impulse-10.5);
+  next+=returned;delta+=p*.22*(1-tail)+returned;
+  g.yaw=wrap(g.yaw+y*(1-tail));
+  g.pendingPitch=p*tail;g.pendingYaw=y*tail;
+  if(Math.abs(g.pendingPitch)+Math.abs(g.pendingYaw)<.0000001)g.pendingPitch=g.pendingYaw=0
+ }
+ const requested=g.pitch+delta;
+ g.pitch=clamp(requested,-1.35,1.35);
+ g.breath=Math.max(0,next-Math.max(0,requested-g.pitch))
 }
 function thumbKick(g,kick){
- const series=g.t-(g.lastShotTime??-3)<.235?(g.recoilBurst||0)+1:1;g.lastShotTime=g.t;g.recoilBurst=series;
+ const series=g.t-(g.lastShotTime??-3)<.235?(g.recoilBurst||0)+1:1;
+ g.lastShotTime=g.t;g.recoilBurst=series;
  const climb=kick*(.72+Math.min(5,series-1)*.043);
- // Give immediate feedback, then deliver the remaining impulse across frames.
- g.pitch=clamp(g.pitch+climb*.29,-1.35,1.35);
- g.pendingPitch=(g.pendingPitch||0)+climb*.71;g.breath+=climb*.29*.78;
+ const immediate=climb*(.29-.09*g.aim),room=1.35-g.pitch;
+ const applied=Math.min(immediate,room);
+ g.pitch+=applied;g.breath+=applied*.78;
+ g.pendingPitch=(g.pendingPitch||0)+climb-immediate;
  const drift=[-.08,.15,.22,.1,-.15,-.21,-.12,.09][(series-1)%8];
- g.pendingYaw=(g.pendingYaw||0)+kick*drift;g.recoil=Math.min(1.15,g.recoil+.75)
+ g.pendingYaw=(g.pendingYaw||0)+kick*drift*(1-.38*g.aim);
+ g.recoil=Math.min(1.15,g.recoil+.75)
 }

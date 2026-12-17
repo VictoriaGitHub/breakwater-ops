@@ -335,7 +335,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false},{"url":"game.js?v=7.0.1","name":"战斗系统","size":40337,"image":false},{"url":"market.js?v=7.0.1","name":"仓库与交易所","size":17447,"image":false},{"url":"models.js?v=7.0.1","name":"场景模型","size":25858,"image":false},{"url":"control.js?v=7.0.1","name":"移动与视角控制","size":8641,"image":false},{"url":"landscape.js?v=7.0.1","name":"触屏界面","size":18336,"image":false},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":false},{"url":"game.js?v=8.0.1","name":"战斗系统","size":40666,"image":false,"model":false},{"url":"market.js?v=8.0.1","name":"仓库与交易所","size":17447,"image":false,"model":false},{"url":"models.js?v=8.0.1","name":"场景模型","size":31597,"image":false,"model":false},{"url":"control.js?v=8.0.1","name":"守卫与移动","size":17019,"image":false,"model":false},{"url":"landscape.js?v=8.0.1","name":"触屏界面","size":18336,"image":false,"model":false},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":false},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":false},{"url":"ranger.bin","name":"特战队员模型","size":1214083,"image":false,"model":true}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){
@@ -356,6 +356,7 @@ bootMeter.begin();
     clearTimeout(timer);if(round!==attempt)return;
     if(xhr.status!==200||!xhr.response?.size||xhr.response.type.includes('text/html'))return fail();
     try{
+     if(a.model){window.rangerData=await xhr.response.arrayBuffer();a.ready=true;a.bytes=a.size;a.xhr=null;report();resolve();return}
      const file=URL.createObjectURL(xhr.response.slice(0,xhr.response.size,a.image?'image/jpeg':'text/javascript'));
      if(a.image){
       const img=a.url==='port.jpg'?new Image():document.getElementById('horizon');
@@ -385,9 +386,9 @@ bootMeter.begin();
    try{
     await Promise.all(assets.map(a=>download(a,round)));
     clearInterval(slow);started=true;await ui.stage(90,'正在启动 3D 引擎');
-    const scripts=assets.filter(a=>!a.image);
+    const scripts=assets.filter(a=>!a.image&&!a.model);
     for(const [i,a] of scripts.entries()){await runScript(a);ui.set(91+Math.floor(7*(i+1)/scripts.length),'正在初始化'+a.name)}
-    if(!window.gameReady)throw Error('游戏程序');
+    await ui.stage(99,'正在绑定角色骨骼');await decodeRanger(window.rangerData);delete window.rangerData;if(!window.gameReady)throw Error('游戏程序');
     ui.set(100,'准备完毕','即将进入作战大厅');await ui.paint();ui.hide();
     if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
    }catch(err){

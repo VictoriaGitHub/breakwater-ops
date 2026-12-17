@@ -136,53 +136,140 @@ function equipModel(){
  sideLight=new T.PointLight(0xff9535,0,1.75,2);sideLight.position.set(-.14,.2,-.87);handScene.add(sideLight)
 }
 const litWhite=lit(0xfff4d5);
-function figure(x,z,i){
- let p=group(active,x,0,z),boss=i===99,heavy=i%4===3,legs=[],cloth=boss?0x333841:heavy?0x4c584d:0x626960,vest=boss?0x672a2a:0x303c3c,trim=boss?0xcd3e26:0xa44529,mt=0x1b2227,dull=0x475254;
- for(let s of [-1,1]){
- let q=group(p,.122*s,.894,0),thigh=group(q);legs.push(q);
- rod(thigh,cloth,[0,0,0],[s*.024,-.404,.044],.119,.087);oval(thigh,cloth,.016*s,-.188,.013,.12,.219,.124);
- bevel(thigh,vest,s*.094,-.216,-.015,.107,.18,.175,.026);bevel(thigh,dull,s*.104,-.177,-.015,.112,.065,.18,.012);
- rod(thigh,mt,[.021*s,-.3,.031],[.022*s,-.335,.036],.11);oval(thigh,mt,.025*s,-.394,.089,.098,.126,.075);
- bevel(thigh,dull,.025*s,-.39,.147,.134,.138,.036,.016);
- weld(thigh,'thigh'+s+cloth,true);
- let shin=group(q,s*.024,-.407,.04);q.shin=shin;
- rod(shin,cloth,[0,0,0],[.022*s,-.39,-.068],.094,.075);oval(shin,cloth,.011*s,-.174,-.041,.091,.181,.101);
- rod(shin,mt,[.014*s,-.242,-.052],[.015*s,-.397,-.061],.09,.077);
- bevel(shin,mt,.011*s,-.406,-.003,.172,.116,.29,.04);bevel(shin,0x111719,.01*s,-.461,-.001,.181,.042,.301,.013);
- for(let j=0;j<3;j++)bevel(shin,dull,.018*s,-.315-j*.022,.022,.114,.012,.047);
- weld(shin,'boot'+s+cloth,true)
+// Adapted CC0 mesh: Mint, Special Forces Soldier. See MODEL-CREDITS.txt.
+// Compact local vertex stream with baked arm masks and shared textures.
+const rangerKit={};
+async function decodeRanger(buffer){
+ const buf=new DataView(buffer),n=buf.getUint32(0,true),size=buf.getUint32(4,true),colorBytes=buf.getUint32(8,true);
+ if(n!==14239||size!==57444)throw Error('守卫模型');
+ const pos=new Float32Array(n*3),norm=new Int8Array(n*3),uv=new Uint16Array(n*2),ids=new Uint8Array(n*4),weights=new Float32Array(n*4);
+ const fade=(v,a,b)=>{let t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t)};
+ for(let i=0;i<n;i++){
+  let k=i*16+24;for(let j=0;j<3;j++){pos[i*3+j]=buf.getInt16(k+2*j,true)/16000;norm[i*3+j]=buf.getInt8(k+6+j)}
+  uv[i*2]=buf.getUint16(k+10,true);uv[i*2+1]=buf.getUint16(k+12,true);
+  let x=pos[i*3],y=pos[i*3+1],s=x>0?1:0,arm=buf.getUint8(k+9)/255,leg=fade(y,1.005,.785)*fade(Math.abs(x),.002,.074),spine=fade(y,.9,1.17),head=fade(y,1.54,1.625);
+  let a=arm,b=fade(y,1.266,1.095),arr;
+  if(arm>.001)arr=[[3+s*2,a*(1-b)],[4+s*2,a*b],[1,(1-a)*spine],[0,(1-a)*(1-spine)]];
+  else if(y>1.02)arr=[[0,1-spine],[1,spine*(1-head)],[2,head*spine]];
+  else{const knee=fade(y,.59,.405),foot=fade(y,.21,.095);arr=[[0,1-leg],[7+s*3,leg*(1-knee)],[8+s*3,leg*knee*(1-foot)],[9+s*3,leg*foot]]}
+  arr.forEach(([index,w],a)=>{ids[i*4+a]=index;weights[i*4+a]=w})
  }
- let torso=group(p,0,.91,0),body=group(torso,0,-.91,0);
- oval(body,cloth,0,1.15,-.018,.246,.351,.184);oval(body,mt,0,.921,0,.241,.117,.167);
- bevel(body,vest,0,1.26,.01,.48,.417,.322,.071);bevel(body,mt,0,1.235,-.194,.397,.462,.169,.047);
- bevel(body,cloth,0,1.218,-.287,.337,.265,.077,.023);
- bevel(body,mt,0,.975,0,.487,.088,.347,.025);
- for(let j=-2;j<=2;j++){let x=j*.09;bevel(body,j===0?dull:vest,x,1.133,.186,.082,.17,.095,.01);bevel(body,mt,x,1.178,.239,.081,.032,.014);bevel(body,0x8e9174,x,1.17,.248,.025,.02,.006)}
- for(let j=0;j<4;j++)bevel(body,dull,0,1.259+j*.041,.179,.357,.018,.021);
- bevel(body,trim,0,1.357,.199,.195,.047,.017);
- for(let s of [-1,1]){
- bevel(body,cloth,s*.15,1.422,-.035,.079,.114,.348,.029);bevel(body,mt,.158*s,1.421,.138,.088,.091,.043);
- oval(body,cloth,s*.254,1.397,-.013,.118,.131,.139);
- let elbow=[s*.337,1.158,s>0?.102:.17],wrist=s>0?[.076,1.318,.309]:[.04,1.354,.594];
- rod(body,cloth,[s*.255,1.412,0],elbow,.105,.081);oval(body,mt,...elbow,.09,.087,.099);
- rod(body,cloth,elbow,wrist,.088,.062);oval(body,mt,...wrist,.071,.082,.076);
- rod(body,trim,[s*.287,1.347,.032],[s*.305,1.282,.061],.108,.104);
- if(heavy){bevel(body,vest,.313*s,1.438,0,.148,.174,.277,.041).rotation.z=s*.2;bevel(body,trim,.383*s,1.454,0,.017,.056,.216)}
- bevel(body,dull,s*.228,1.005,.021,.109,.147,.18,.017)
- }
- rod(body,mt,[0,1.43,0],[0,1.63,0],.126);oval(body,mt,0,1.642,.028,.151,.197,.145);
- oval(body,boss?0x7e2f26:cloth,0,1.768,.004,.183,.14,.185);oval(body,mt,0,1.743,.04,.195,.04,.197);
- bevel(body,mt,0,1.674,.149,.291,.098,.096,.036);
- for(let s of [-1,1]){oval(body,boss?litRed:hot,s*.067,1.67,.191,.061,.031,.018);bevel(body,mt,.165*s,1.651,.017,.063,.152,.115,.025);bevel(body,dull,.18*s,1.655,.015,.048,.112,.08,.019)}
- bevel(body,dull,0,1.566,.149,.149,.102,.069,.021);for(let j=-1;j<=1;j++)bevel(body,blackout,j*.035,1.564,.187,.018,.062,.01);
- bevel(body,mt,0,1.808,.169,.076,.092,.053);if(boss){for(let j of [-1,1])rod(body,mt,[.07*j,1.867,.054],[.07*j,1.895,.225],.04);bevel(body,trim,0,1.812,.198,.093,.025,.009)}
- rod(body,mt,[-.158,1.414,-.244],[-.18,1.784,-.295],.008);
- bevel(body,mt,.071,1.416,.354,.106,.129,.535,.014);bevel(body,dull,.071,1.44,.624,.092,.078,.258);
- rod(body,blackout,[.071,1.438,.71],[.071,1.438,.98],.024);rod(body,mt,[.071,1.438,.874],[.071,1.438,1.018],.035);
- bevel(body,mt,.071,1.491,.329,.071,.071,.165);bevel(body,mt,.069,1.29,.436,.068,.194,.11).rotation.x=.22;
- weld(body,'body'+cloth,true);let f=oval(torso,amber,.071,.526,1.072,.064,.064,.15);f.visible=false;
- return {p,x,z,legs,torso,f,hp:heavy?128:90,base:heavy?128:90,cd:1.1+rand(),hit:0,alert:0,phase:i*2.1,home:x,baseZ:z,dead:0,flash:0,pace:0,search:0,face:i*1.47,route:[],nav:0}
+ let geom=new T.BufferGeometry(),k=24+16*n;
+ geom.setIndex(new T.BufferAttribute(new Uint16Array(buffer,k,size).slice(),1));k+=size*2;
+ for(const [name,array,count,normalized] of [['position',pos,3],['normal',norm,3,true],['uv',uv,2,true],['skinIndex',ids,4],['skinWeight',weights,4]])geom.setAttribute(name,new T.BufferAttribute(array,count,!!normalized));
+ const texture=async(data,color)=>{
+  const img=new Image(),url=URL.createObjectURL(new Blob([data],{type:'image/jpeg'}));
+  try{await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});const tex=new T.Texture(img);tex.flipY=false;if(color)tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;return tex}finally{URL.revokeObjectURL(url)}
+ };
+ const [map,normalMap]=await Promise.all([texture(buffer.slice(k,k+colorBytes),true),texture(buffer.slice(k+colorBytes,k+colorBytes+buf.getUint32(12,true)),false)]);
+ const far=new T.BufferGeometry(),count=buf.getUint32(16,true);
+ if(!count||k+colorBytes+buf.getUint32(12,true)+count*2!==buffer.byteLength)throw Error('守卫模型不完整');
+ for(const name in geom.attributes)far.setAttribute(name,geom.attributes[name]);
+ far.setIndex(new T.BufferAttribute(new Uint16Array(buffer.slice(-2*count)),1));rangerKit.far=far;
+ rangerKit.geom=geom;rangerKit.mat=[0xffffff,0xfbe4bb,0xbad1ec,0xffe3c9].map(color=>new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.65,.65),color,side:T.DoubleSide,roughness:.81,metalness:.06}));
 }
+function fieldCarbine(parent,kind){
+ let gun=group(parent),steel=0x293239,trim=kind===3?0xbb7547:kind===1?0x8d825d:0x515f62,blk=0x11161c;
+ const boxPart=(c,x,y,z,w,h,d)=>bevel(gun,c,x,y,z,w,h,d,.005);
+ const tube=(c,y,a,b,r)=>rod(gun,c,[0,y,a],[0,y,b],r,r,10);
+ boxPart(steel,0,0,.024,.078,.103,.27);boxPart(trim,0,.02,.242,.074,.08,.19);boxPart(blk,0,.05,.126,.051,.016,.407);
+ tube(blk,.014,.324,.543,.015);tube(steel,.014,.421,.553,.027);tube(trim,.014,.431,.438,.028);
+ boxPart(blk,0,-.099,.12,.056,.145,.083).rotation.x=-.19;boxPart(blk,0,-.091,0,.047,.128,.059).rotation.x=.27;
+ boxPart(steel,0,-.009,-.184,.058,.055,.175);boxPart(blk,0,-.039,-.255,.079,.128,.093);
+ for(let i=0;i<10;i++)boxPart(blk,0,.061,.148+i*.018,.061,.008,.01);
+ for(let s of [-1,1])for(let i=0;i<5;i++)boxPart(blk,.037*s,.02,.187+i*.029,.005,.024,.016);
+ boxPart(steel,0,.075,.035,.058,.043,.111);tube(blk,.105,-.039,.128,.038);tube(trim,.105,.095,.109,.04);tube(0x5b8084,.105,.127,.13,.03);
+ for(let s of [-1,1]){
+   boxPart(0x11151b,.04*s,.006,.018,.006,.047,.159);
+   boxPart(0x4f575b,.044*s,.019,.011,.005,.012,.114);
+   boxPart(0x3e4342,.041*s,-.026,.06,.006,.017,.08);
+   for(let j=0;j<3;j++)boxPart(0x485156,s*.03,-.096,.093+j*.026,.007,.105,.007);
+   for(let j=0;j<4;j++)rod(gun,0x555c61,[s*.041,-.012,-.09+j*.05],[s*.047,-.012,-.09+j*.05],.005,.005,6)
+  }
+  for(let j=0;j<5;j++)tube(blk,.014,.451+j*.012,.456+j*.012,.028);
+  tube(blk,.014,.552,.558,.016);
+  boxPart(blk,0,.075,.313,.026,.044,.028);
+  weld(gun,'ranger-gun'+kind,true);return gun
+}
+function rangerFigure(x,z,i){
+ let kind=i===99?3:i%4===3?2:i%3===0?1:0,boss=i===99,heavy=kind===2,p=group(active,x,0,z);
+ let mesh=new T.SkinnedMesh(rangerKit.geom,rangerKit.mat[kind]);mesh.receiveShadow=true;mesh.frustumCulled=false;p.add(mesh);
+ const bones=[],point=[],bone=(parent,x,y,z)=>{
+  const b=new T.Bone(),a=V(x,y,z);b.position.copy(a);if(parent>=0)b.position.sub(point[parent]);
+  (parent>=0?bones[parent]:mesh).add(b);point.push(a);bones.push(b);return b
+ };
+ const hips=bone(-1,0,.928,0),chest=bone(0,0,1.01,0),head=bone(1,0,1.573,-.015),arms=[],legs=[];
+ for(let s of [-1,1]){
+  const a=bone(1,s*.213,1.448,-.07),upper=bones.length-1,b=bone(upper,s*.289,1.172,-.063);
+  arms.push({a,b,s,origin:point[upper],dir:b.position.clone(),lower:V(.343*s,.889,.077).sub(point[upper+1])})
+ }
+ for(let s of [-1,1]){
+  const thigh=bone(0,s*.115,.919,-.009),shin=bone(bones.length-1,s*.149,.47,.006),boot=bone(bones.length-1,s*.17,.124,-.012);
+  legs.push({thigh,shin,boot,s})
+ }
+ mesh.bind(new T.Skeleton(bones));mesh.boundingSphere=new T.Sphere(V(0,.95,0),1.5);mesh.frustumCulled=true;
+ const uniform=group(chest,0,-1.01,0),accent=[0xe39042,0xc3ad56,0x5ea9ca,0xe05438][kind];
+ for(let s of [-1,1]){
+  for(let j=0;j<2;j++)bevel(uniform,0x313635,s*.088,1.138+j*.067,.197,.131,.019,.018,.004);
+  bevel(uniform,0x202421,s*.088,1.19,.21,.028,.124,.017,.003);
+  bevel(uniform,accent,s*.088,1.169,.219,.026,.014,.006,.002);
+  bevel(uniform,accent,s*.102,1.402,.121,.049,.083,.036,.008);
+  if(boss||heavy){let plate=bevel(uniform,boss?0x5f3031:0x41515a,s*.239,1.462,-.04,.156,.141,.23,.042);plate.rotation.z=-s*.32;
+   bevel(uniform,accent,s*.308,1.461,-.051,.024,.037,.158,.006)}
+  if(boss){bevel(uniform,0x802f2a,.108*s,1.43,.114,.068,.208,.059,.012).rotation.z=s*.21;
+   rod(uniform,0x1c252b,[.178*s,1.37,-.159],[.202*s,1.89,-.203],.008,.004)}
+ }
+ if(boss||heavy){bevel(uniform,0x263039,0,1.28,-.192,.35,.441,.162,.052);
+ for(let j=0;j<4;j++)bevel(uniform,0x444a46,0,1.137+j*.073,-.272,.304,.023,.022)}
+ if(boss){bevel(uniform,0x76252b,0,1.524,.018,.336,.088,.228,.042);bevel(uniform,0xffb94f,0,1.519,.15,.062,.022,.015)}
+ weld(uniform,'ranger-kit'+kind,true);
+ let weaponRoot=group(chest,-.067,.415,.287),gun=fieldCarbine(weaponRoot,kind),f=oval(weaponRoot,amber,0,.014,.621,.052,.048,.115);f.visible=false;
+ const visor=group(head,0,0,0);
+ for(const s of [-1,1]){
+  bevel(visor,0x0d1219,.044*s,.132,.11,.111,.064,.05,.016).rotation.y=.29*s;
+  bevel(visor,boss?0xb26427:heavy?0x2e6a85:0x27484b,.044*s,.133,.134,.093,.045,.014,.006).rotation.y=.29*s;
+  bevel(visor,boss?0xe3af73:0x82a9af,.044*s,.148,.142,.071,.003,.003,.001).rotation.y=.29*s;
+  bevel(visor,0x15191c,.097*s,.128,.042,.025,.027,.093);
+ }
+ weld(visor,'goggles'+kind,true);
+ const hp=heavy?128:90;
+ const e={p,x,z,legs,torso:chest,mesh,arms,hips,head,weaponRoot,gun,f,kind,heavy,hp,base:hp,cd:1.1+rand(),hit:0,alert:0,phase:i*2.1,home:x,baseZ:z,dead:0,flash:0,pace:0,search:0,face:i*1.47,route:[],nav:0,stance:0,aimPose:0};
+ poseRanger(e,0,0);return e
+}
+// Solve each elbow toward the weapon grip in local chest coordinates.
+function armGrip(r,goal){
+ const v=goal.sub(r.origin),d=clamp(v.length(),.14,r.dir.length()+r.lower.length()-.002),l=r.dir.length(),k=r.lower.length();
+ const h=(d*d+l*l-k*k)/(2*d);v.normalize();
+ const elbow=V(.62*r.s,-1,-.1);elbow.addScaledVector(v,-v.dot(elbow)).normalize().multiplyScalar(Math.sqrt(Math.max(.0001,l*l-h*h))).addScaledVector(v,h);
+ r.a.quaternion.setFromUnitVectors(r.dir.clone().normalize(),elbow.clone().normalize());
+ const next=v.multiplyScalar(d).sub(elbow).normalize().applyQuaternion(r.a.quaternion.clone().invert());
+ r.b.quaternion.setFromUnitVectors(r.lower.clone().normalize(),next)
+}
+function poseRanger(e,run,dt){
+ if(game){const range=touch?11:18,far=e.mesh.geometry===rangerKit.far;
+  e.mesh.geometry=dist(e,game)>range+(far?-1:1)?rangerKit.far:rangerKit.geom}
+ const down=e.stance||0,tilt=e.aimPose||0,beat=Math.sin(e.pace),t=e.poseTime=(e.poseTime||0)+dt;
+ const reload=e.reloadT>0?Math.sin(pi*clamp(e.reloadT/e.reloadDuration,0,1)):0;
+ e.hips.position.y=.902-down*.32+.025*Math.abs(beat)*run;
+ e.torso.rotation.set(.047+down*.12+run*.082+Math.max(0,e.hit)*.42,.075*run*beat,0);
+ e.head.rotation.set(-.055-.09*down,Math.sin(t*1.7+e.phase)*.17*(1-tilt),.028*tilt);
+ e.weaponRoot.rotation.set(.37*(1-tilt)+.046*beat*run-.045*(e.flash>0)+reload*.28+(e.aimPitch||0),-.067,.05+reload*.48);
+ e.weaponRoot.position.set(-.067,.415+.069*tilt+Math.sin(t*2.3+e.phase)*.005,.287+.015*reload);
+ if(!e.lastGrip||Math.abs(e.lastGrip-e.weaponRoot.rotation.x)>.014||Math.abs(e.lastAim-tilt)>.03||Math.abs(e.lastLoad-reload)>.02){
+  for(let a of e.arms){
+   const goal=(a.s<0?V(0,-.08,.008):V(.03,-.027-.104*reload,.22-.112*reload)).applyQuaternion(e.weaponRoot.quaternion).add(e.weaponRoot.position);goal.y+=1.01;armGrip(a,goal)
+  }
+  e.lastGrip=e.weaponRoot.rotation.x;e.lastAim=tilt;e.lastLoad=reload
+ }
+ for(let l of e.legs){
+  const stride=beat*l.s*run,knee=Math.max(0,Math.cos(e.pace)*l.s)*run;
+  const a=-.22-down*.61+stride*.52,b=.37+down*1.19+knee*.61;
+  l.thigh.rotation.set(a,0,-l.s*.055);l.shin.rotation.x=b;l.boot.rotation.x=-a-b+.08*stride
+ }
+ e.p.position.set(e.x,0,e.z);if(e.shade)e.shade.position.set(e.x,.021,e.z);
+ e.f.visible=e.flash>0
+}
+
 function hardcase(x,z,i){
  let p=group(active,x,0,z),chest=group(p),isVault=i===12,body=isVault?0x962d26:0x495649,edge=0x212829,clasp=0x7a8588,band=isVault?0xc82721:0xe3a629,lights=isVault?litRed:amber;
  bevel(chest,edge,0,.088,0,1.36,.151,.875,.045);bevel(chest,body,0,.312,0,1.313,.435,.823,.041);bevel(chest,edge,0,.508,0,1.37,.074,.888,.025);

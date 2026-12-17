@@ -91,7 +91,7 @@ const contactGeo=new T.CircleGeometry(.46,16),contactMat=new T.MeshBasicMaterial
 let handScene,active,exitPoint={x:23,z:-31},smoke,ring,shotFx=[];
 const lit=c=>new T.MeshBasicMaterial({color:c}),amber=lit(0xffcc2d),mint=lit(0x40ffd1),hot=lit(0xff722c),dot=lit(0xff2211);
 function buildWeapon(){equipModel()}
-function guard(...a){return figure(...a)}
+function guard(...a){return rangerFigure(...a)}
 function crate(...a){return hardcase(...a)}
 async function prepare(){
 await bootMeter.stage(7,"正在准备 3D 画面");
@@ -102,11 +102,11 @@ ring=new T.Mesh(new T.RingGeometry(3.05,3.22,72),new T.MeshBasicMaterial({color:
 for(let s of [-1,1])for(let b of [-1,1]){cyl(r,coal,s*2.26,.4,b*2.26,.088,.8);cyl(r,mint,s*2.26,.86,b*2.26,.066,.36)}
 smoke=[];let tex=paint(128,128,c=>{let g=c.createRadialGradient(64,64,0,64,64,63);g.addColorStop(0,'#55ffcce0');g.addColorStop(1,'#13f4b300');c.fillStyle=g;c.fillRect(0,0,128,128)});for(let j=0;j<16;j++){let s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,opacity:.33,depthWrite:false}));r.add(s);smoke.push(s)}
 }
-await bootMeter.stage(44,'正在装配武器');if(active)world.remove(active);active=group(world);buildWeapon();resize();
+await bootMeter.stage(44,'正在装配武器');if(active){for(const e of game?.guards||[])e.mesh?.skeleton.dispose();world.remove(active);}active=group(world);buildWeapon();resize();
 game={x:0,z:33,yaw:0,pitch:-.075,hp:100,med:3,t:0,ammo:guns[pref.gun].size,reserve:guns[pref.gun].size*5,gun:guns[pref.gun],loot:[],value:0,kills:0,exit:0,hurt:0,hit:0,action:null,cd:0,aim:0,recoil:0,bob:0,walk:0,stamina:100,msg:'',msgT:0,killT:0,map:false,guards:[],crates:[],tracers:[],hint:0};
 await bootMeter.stage(58,'正在布置物资箱');loadKit(game);resetMotor(game);initTravel(game);game.crates=[[-1.45,28.5],[14,25],[-17,14],[2,4],[-29,-12],[18,-6],[4,-20],[33,-33],[-5,-24],[25,9],[-33,32],[-16,-23]].map((q,i)=>crate(...q,i));
 await bootMeter.stage(72,'正在部署巡逻队');game.guards=[[1.6,12],[-16,9],[16,-1],[7,-19],[25,-23],[-18,-15],[25,18],[-6,-5],[-8,-27],[32,3],[-28,1],[12,21],[2,-10],[15,-31],[-18,26]].slice(0,[5,9,15][pref.mode]).map((q,i)=>guard(...q,i));
-secureArea(game);for(const e of game.guards){e.p.traverse(o=>o.castShadow=false);let shade=new T.Mesh(contactGeo,contactMat);shade.rotation.x=-pi/2;shade.position.set(e.x,.021,e.z);active.add(shade);e.shade=shade}
+secureArea(game);if(typeof deploySquad==="function")deploySquad(game);for(const e of game.guards){e.p.traverse(o=>o.castShadow=false);let shade=new T.Mesh(contactGeo,contactMat);shade.rotation.x=-pi/2;shade.position.set(e.x,.021,e.z);active.add(shade);e.shade=shade}
 renderer.shadowMap.needsUpdate=true;
 }
 function clearInput(){resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
@@ -160,11 +160,11 @@ else if(a.kind==='reload'){let n=Math.min(g.reserve,g.gun.size-g.ammo);g.reserve
 else{g.med--;g.hp=Math.min(100,g.hp+60);tone(580,.33,.1,900);msg('治疗完成','#61f4cd')}}
 function tracer(a,b,c){let m=beam(active,c,a,b,.016);game.tracers.push({m,t:.065})}
 function shoot(){let g=game;if(g.cd>0||g.action||state!=='playing')return;if(!g.ammo){if(g.reserve)act('reload');else if(g.msgT<=0)msg('弹药耗尽，请搜索物资箱');return}
-g.ammo--;g.shotQueued=0;g.soundT=.62;g.cd=g.gun.delay+(g.cd>-.02?g.cd:0);bang(true);g.muzzle=.058;flash.rotation.z=rand()*6;
+g.ammo--;g.shotQueued=0;g.soundT=.62;g.noisePulse={x:g.x,z:g.z,at:g.t};g.cd=g.gun.delay+(g.cd>-.02?g.cd:0);bang(true);g.muzzle=.058;flash.rotation.z=rand()*6;
 let spread=((1-g.aim)*(.006+g.walk*.011)+.001)*(g.crouched?.65:1)+(g.standing?0:.024),ang=g.yaw+(rand()-.5)*spread,el=g.pitch+(rand()-.5)*spread,dx=Math.sin(ang),dz=-Math.cos(ang),dy=Math.tan(el),y=eyeY(g),reach=wallRay(g.x,y,g.z,dx,dy,dz,100),target,head=false;
 if(dy<0)reach=Math.min(reach,-y/dy);
-for(let e of g.guards){if(e.hp<=0)continue;let x=e.x-g.x,z=e.z-g.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx),h=(y+d*dy)/(e.boss?1.07:1);if(d<0||d>=reach||side>(h>1.51?.235:.394)+(touch?.025:.004)*d||h<0||h>1.94)continue;reach=d;target=e;head=h>1.52}
-if(target){let e=target;e.lastHit=Math.round(g.gun.dmg*(head?2.5:1));e.hp-=e.lastHit;e.hit=.22;e.alert=6;g.hit=.14;g.critical=head;g.lethal=e.hp<=0;tone(1500,.09,.13,490,.04);
+for(let e of g.guards){if(e.hp<=0)continue;let x=e.x-g.x,z=e.z-g.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx),h=(y+d*dy)/(e.boss?1.07:1)+.36*(e.stance||0);if(d<0||d>=reach||side>(h>1.51?.235:.394)+(touch?.025:.004)*d||h<.36*(e.stance||0)||h>1.94)continue;reach=d;target=e;head=h>1.52}
+if(target){let e=target;e.lastHit=Math.round(g.gun.dmg*(head?2.5:1));e.hp-=e.lastHit;e.hit=.22;e.alert=6;e.wasHit=true;g.hit=.14;g.critical=head;g.lethal=e.hp<=0;tone(1500,.09,.13,490,.04);
 if(e.hp<=0){guardDown(g,e);g.kills++;g.killT=1.5;g.killText=head?'爆头击败':'击败守卫';tone(440,.17,.22,130,.1);e.f.visible=false}}
 if(reach<96){let m=box(active,target?hot:amber,g.x+dx*reach,y+dy*reach,g.z+dz*reach,.085,.1,.078);g.tracers.push({m,t:.095})}
 let kick=g.gun.kick*(1-.54*g.aim)*(g.crouched?.69:1);g.breath+=kick*.76;g.recoil=Math.min(1.3,g.recoil+.84);g.pitch=clamp(g.pitch+kick,-1.35,1.35);g.yaw+=(rand()-.5)*g.gun.kick*.44;
@@ -177,7 +177,7 @@ if(g.ammo===0&&g.reserve>0&&!g.action&&g.cd<=0)act('reload');
 if(g.action){let s=g.action;s.t+=dt;if(s.c&&(dist(s.c,g)>3.15||!clear(g,s.c,.75))){g.action=null;msg('已离开搜索范围')}else if(s.t>=s.sec)finishAct(s)}
 g.aim+=((ads&&!g.action?1:0)-g.aim)*Math.min(1,dt*14);
 let recovery=g.breath*(1-Math.exp(-dt*9));g.breath-=recovery;g.pitch=clamp(g.pitch-recovery,-1.35,1.35);g.recoil*=Math.exp(-dt*9);
-if(touch&&(fire||ads)){let t=g.guards.filter(e=>e.hp>0&&dist(g,e)<32&&Math.abs(wrap(bearing(g,e)-g.yaw))<.15&&canSeePlayer(e,g)&&Math.abs(g.pitch-Math.atan2(1.31-eyeY(g),dist(g,e)))<.25).sort((a,b)=>Math.abs(wrap(bearing(g,a)-g.yaw))-Math.abs(wrap(bearing(g,b)-g.yaw)))[0];if(t){g.yaw+=wrap(bearing(g,t)-g.yaw)*dt*8;g.pitch+=(Math.atan2(1.34-eyeY(g),dist(g,t))-g.pitch)*dt*8}}
+if(touch&&(fire||ads)){let t=g.guards.filter(e=>e.hp>0&&dist(g,e)<32&&Math.abs(wrap(bearing(g,e)-g.yaw))<.15&&canSeePlayer(e,g)&&Math.abs(g.pitch-Math.atan2(1.31-.36*(e.stance||0)-eyeY(g),dist(g,e)))<.25).sort((a,b)=>Math.abs(wrap(bearing(g,a)-g.yaw))-Math.abs(wrap(bearing(g,b)-g.yaw)))[0];if(t){g.yaw+=wrap(bearing(g,t)-g.yaw)*dt*8;g.pitch+=(Math.atan2(1.34-.36*(t.stance||0)-eyeY(g),dist(g,t))-g.pitch)*dt*8}}
 if(fire||g.shotQueued>0)shoot();
 for(let e of g.guards){ai(e,dt);if(state!=='playing')return}
 g.tracers=g.tracers.filter(s=>{s.t-=dt;if(s.t<=0)s.m.removeFromParent();return s.t>0});
@@ -215,7 +215,7 @@ txt(g.loot.length?'前往撤离点':'搜索物资箱',mx,top+40,small?13:16,g.lo
 if(small&&w>480)txt(money(g.value),mx,top+62,13);if(!small){txt('背包  '+g.loot.length+' 件   '+money(g.value),mx,top+65,14);txt('击败  '+g.kills+'   '+(touch?'':'[B] 背包'),mx,top+88,14,'#d5e1e7');txt(g.vault.open?'密库已开启':g.key?'已持有密库钥匙':'红色菱形 · 港区密库',mx,top+113,14,g.key?green:'#ffa395');txt((g.job[2](g)?'✓ ':'')+g.job[0],space,top+ms+46,14,g.job[2](g)?green:white)}
 if(w>=(touch?800:700)){let deg=(g.yaw*180/pi%360+360)%360;for(let i=-5;i<=5;i++){let n=Math.round(deg/15)*15+i*15,u=x+(n-deg)*2.46;let a=(n+360)%360;line(u,15,u,a%45?20:25,'#fff9',1);if(a%45===0)txt(['北','东北','东','东南','南','西南','西','西北'][a/45],u,36,13,white,'center')}rect(x-2,10,4,11,gold)}
 function screen(o,hh){let v=V(o.x,hh,o.z).project(camera);return [x+v.x*x,y-v.y*y,v.z>0&&v.z<1]}
-for(let e of g.guards){if(e.hp<=0||e.alert<=0||!canSeePlayer(e,g))continue;let [u,v,ok]=screen(e,2.12);if(!ok)continue;let s=clamp(680/dist(g,e),28,63);rect(u-s/2,v,s,4,'#08141a88');rect(u-s/2,v,s*e.hp/e.base,4,e.hit>0?white:red);if(e.boss)txt('港督',u,v-29,15,'#ff9c72','center');if(e.hit>0)txt('−'+e.lastHit,u,v-14,14,white,'center')}
+for(let e of g.guards){if(e.hp<=0||e.alert<=0||!canSeePlayer(e,g))continue;let [u,v,ok]=screen(e,2.12-.36*(e.stance||0));if(!ok)continue;let s=clamp(680/dist(g,e),28,63);rect(u-s/2,v,s,4,'#08141a88');rect(u-s/2,v,s*e.hp/e.base,4,e.hit>0?white:red);if(e.boss)txt('港督',u,v-29,15,'#ff9c72','center');else if(e.reloadT>0&&dist(e,g)<16)txt('换弹',u,v-23,12,white,'center');if(e.hit>0)txt('−'+e.lastHit,u,v-14,14,white,'center')}
 let boxes=g.crates.filter(q=>!q.open).sort((a,b)=>dist(a,g)-dist(b,g));
 for(let b of boxes){let d=dist(b,g);if(d>21||d<1.25||!clear(g,b,1.01))continue;let [u,v,ok]=screen(b,1.16);if(ok&&!b.vault){diamond(u,v,gold,6);txt(Math.ceil(d)+' m',u,v-21,13,gold,'center')}}
 function guideTo(b,name,col){let a=wrap(bearing(g,b)-g.yaw),d=Math.ceil(dist(g,b));if(d<=3)return;let [u,v,ok]=screen(b,3.5);

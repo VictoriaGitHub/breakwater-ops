@@ -335,7 +335,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 #layoutLabel{justify-self:center;padding:5px 10px;font-size:13px;text-shadow:0 1px 3px black;color:#fff}
 @media(max-width:710px){#layoutBar button{padding:5px 8px;font-size:12px}}
 @media(max-width:640px) and (orientation:portrait){.mobileMode #overlay #panel:has(#padMenu){height:auto;max-height:89dvh}}
-</style><meta name="bw-version" content="13.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style><style>#padMenu #gyroPanel{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3.8vw,35px);align-items:center}
+</style><meta name="bw-version" content="14.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style><style>#padMenu #gyroPanel{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3.8vw,35px);align-items:center}
 #padMenu .gyroReadout{display:flex;align-items:center;gap:10px;color:#adc5d1;font-size:12px;line-height:1.35;min-height:44px}
 #gyroState{flex:1}
 #gyroTest{color:#ffdb67;border:1px solid #efce633f;background:#efce6314;border-radius:5px;padding:8px 11px;font-size:13px;white-space:nowrap}
@@ -371,6 +371,22 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
  #padMenu.gyroPage .prefLine{min-height:33px;padding:0}
  #padMenu.gyroPage .prefTabs button{padding-block:3px 5px}
 }
+</style><style>#releaseDock{position:absolute;right:0;top:calc(100% + 9px);text-align:right;z-index:4;font:13px/1.35 Arial,"PingFang SC",sans-serif}
+#releaseDock [hidden]{display:none!important}
+#buildBadge{display:inline-flex;gap:6px;align-items:center;min-height:32px;padding:4px 10px;color:#e3edf3;border:1px solid #b5daef40;border-radius:4px;background:#0a1c2cbf;font:600 13px/1.4 Arial;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+#buildBadge:disabled svg{display:none}
+#buildBadge.available,#buildBadge:hover{color:#ffda55;border-color:#ffda55aa}
+#releaseDot{height:6px;width:6px;border-radius:50%;background:#ffda55}
+#updateReady,#releaseHint{position:absolute;top:calc(100% + 6px);right:0;width:max-content;max-width:min(240px,80vw);color:white;background:#0c202df7;border:1px solid #66849466;border-radius:5px;padding:11px 13px;box-shadow:0 6px 24px #0005}
+#releaseHint{z-index:1;color:#ffda55}
+#updateReady{border-top:2px solid #ffda55;text-align:left}
+#updateReady strong{font-size:14px;font-weight:600}
+#updateReady>div{display:flex;gap:8px;margin-top:10px}
+#updateReady button{min-height:34px;padding:6px 13px;font-size:14px;border-radius:3px}
+#updateLater{border:1px solid #b4ccda55;color:#c3d7e1}
+#updateNow{background:#ffda55;color:#0a1922;flex:1;font-weight:700}
+@media(orientation:portrait){#releaseDock{left:0;right:auto;text-align:left;top:calc(100% + 13px)}#updateReady,#releaseHint{right:auto;left:0}}
+@media(orientation:landscape) and (max-height:420px){#releaseDock{top:calc(100% + 5px)}#buildBadge{font-size:12px;min-height:29px}#updateReady{padding:9px 11px}}
 </style></head><body><div id="loading" role="status" aria-live="polite">
  <div class="loadRadar" aria-hidden="true"><i></i><b></b></div>
  <div class="loadBody">
@@ -386,7 +402,14 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 <div id="lobby"><canvas id="fx"></canvas><header><div class="bar">
 <div class="brand"><svg viewBox="0 0 53 45" fill="currentColor"><path d="M0 2h49L38 13H12zm9 14h26L24 27h-5zm17 14L52 5v14L26 44 15 33h10z"/></svg><span>BREAKWATER</span></div>
 <nav><button class="on" id="home">作战大厅</button><button id="arms">武器库</button><button id="stash">仓库</button><button id="trade">交易所</button><button id="records">行动记录</button></nav></div>
-<div class="tools"><button id="cash" aria-label="行动币与交易所"></button><button id="sound" aria-label="声音"></button><button id="settings" aria-label="设置" data-icon="gear"></button><i></i><button id="full" aria-label="切换全屏" data-icon="full"></button></div></header>
+<div class="tools"><button id="cash" aria-label="行动币与交易所"></button><button id="sound" aria-label="声音"></button><button id="settings" aria-label="设置" data-icon="gear"></button><i></i><button id="full" aria-label="切换全屏" data-icon="full"></button></div><div id="releaseDock">
+ <button type="button" id="buildBadge" disabled title="当前版本">
+ <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10A8 8 0 1 0 19 16M20 4V10H14"/></svg>
+ <span>v14.0.1</span><i id="releaseDot" hidden></i></button>
+ <div id="updateReady" role="status" hidden><strong id="updateLabel"></strong><div><button type="button" id="updateLater">稍后</button><button type="button" id="updateNow">一键更新</button></div></div>
+ <div id="releaseHint" role="status" hidden></div>
+</div>
+</header>
 <main><div class="eyebrow"><span class="slashes"></span>OPERATION BREAKWATER</div><h1>暗潮行动</h1><p>潜入封锁区，搜集物资，活着撤离。</p>
 <div class="mission"><div class="line"><span data-icon="pin">雾港码头</span><i></i><button id="mode"></button><i></i><span data-icon="clock" style="font-family:Arial;letter-spacing:.06em">08:00</span></div>
 <button id="start" disabled class="go" data-icon="target">开始行动<kbd class="key">ENTER</kbd></button></div></main><button id="contract"></button>
@@ -428,7 +451,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=13.0.1","name":"战斗系统","size":46607,"image":false,"model":0},{"url":"market.js?v=13.0.1","name":"仓库与交易所","size":17597,"image":false,"model":0},{"url":"models.js?v=13.0.1","name":"场景模型","size":43727,"image":false,"model":0},{"url":"control.js?v=13.0.1","name":"守卫与移动","size":18716,"image":false,"model":0},{"url":"landscape.js?v=13.0.1","name":"触屏界面","size":39137,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=14.0.1","name":"战斗系统","size":52073,"image":false,"model":0},{"url":"market.js?v=14.0.1","name":"仓库与交易所","size":17597,"image":false,"model":0},{"url":"models.js?v=14.0.1","name":"场景模型","size":43727,"image":false,"model":0},{"url":"control.js?v=14.0.1","name":"守卫与移动","size":18716,"image":false,"model":0},{"url":"landscape.js?v=14.0.1","name":"触屏界面","size":40772,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){
@@ -483,7 +506,7 @@ bootMeter.begin();
     for(const [i,a] of scripts.entries()){await runScript(a);ui.set(91+Math.floor(7*(i+1)/scripts.length),'正在初始化'+a.name)}
     await ui.stage(99,'正在装配枪械与港区模型');await Promise.all([unpackDock(window.dockData),decodeRanger(window.rangerData)]);delete window.rangerData;delete window.dockData;if(!window.gameReady)throw Error('游戏程序');
     ui.set(100,'准备完毕','即将进入作战大厅');await ui.paint();ui.hide();
-    if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
+    window.startReleaseChecks()
    }catch(err){
     clearInterval(slow);active=false;attempt++;for(const a of assets)if(!a.ready){a.xhr?.abort();a.bytes=0}
     ui.fail(started?'游戏启动失败':err.message+'加载失败',started?'请重新加载游戏。':'请检查网络连接，再点下方按钮重试。已下载的资源会保留。',started?()=>location.reload():start)

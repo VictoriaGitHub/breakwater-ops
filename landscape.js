@@ -153,6 +153,7 @@ function awaitTurn(kind){
 }
 function launchAction(){
  if(waitingTurn)return;
+ gyro.arm();
  if(contextLost)return pauseMenu();
  if(touch){askLandscape();if(innerHeight>innerWidth&&!manualTurn){awaitTurn('start');return}}
  enterField()
@@ -233,14 +234,14 @@ function refreshControls(){
 }
 // Screen-relative angular rate. Keep the device's absolute heading out of the game.
 const gyro=(()=>{
- const defaults={gyroMode:'off',gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false};
- let listening=false,ready=false,requestId=0,watchdog=0,calibration=null,biasX=0,biasY=0;
- let lastValid=0,last=0,angle=null,filteredX=0,filteredY=0,active=false,lastDot=0;
- let message='',retry=false,permitted=false;
+ const defaults={gyroMode:'off',gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false,gyroBias:[0,0]};
+ let listening=false,ready=false,requestId=0,watchdog=0,calibration=null,[biasX,biasY]=pref.gyroBias??defaults.gyroBias;
+ let lastValid=0,last=null,angle=null,filteredX=0,filteredY=0,lastDot=0;
+ let message='',retry=false,permitted=false,renewing=false;
  const mode=()=>pref.gyroMode||'off';
  const preview=()=>dialog==='settings'&&!!$('gyroPanel')&&!$('gyroPanel').closest('section').hidden;
  function reset(){
-  last=filteredX=filteredY=lastDot=0;active=false;angle=null;
+  last=angle=null;filteredX=filteredY=lastDot=0;
   if($('gyroDot'))$('gyroDot').style.transform=''
  }
  function status(text,again=false){
@@ -266,7 +267,7 @@ const gyro=(()=>{
   watchdog=setTimeout(watch,Math.ceil(wait))
  }
  function connect(){
-  if(listening||!touch||document.hidden||mode()==='off'||(!preview()&&state!=='playing'))return;
+  if(listening||renewing||!touch||document.hidden||mode()==='off'||(!preview()&&state!=='playing'))return;
   if(!window.isSecureContext)return fail('请用 HTTPS 游戏网址打开');
   if(!window.DeviceMotionEvent)return fail('当前浏览器不支持运动传感器');
   reset();lastValid=performance.now();listening=true;status('正在检测陀螺仪…');
@@ -283,11 +284,27 @@ const gyro=(()=>{
     // Must be invoked synchronously from this button's trusted click.
     const result=await DeviceMotionEvent.requestPermission();
     if(ticket!==requestId)return;
-    if(result!=='granted')return fail('未获授权，请允许此网站访问运动与方向');
+    if(result!=='granted'){pref.gyroNeedsTap=true;save();return fail('未获授权，请允许此网站访问运动与方向')}
+    if(pref.gyroNeedsTap){delete pref.gyroNeedsTap;save()}
     permitted=true
    }catch{if(ticket===requestId)fail('授权失败，请在系统浏览器中重试');return}
   }
   connect()
+ }
+ // A reload can reset the browser's motion grant. Reconnect on the next Start tap,
+ // only for players who opted in. A denial requires an explicit retry in Settings.
+ async function arm(){
+  if(mode()==='off'||permitted||retry||renewing||!touch||!window.isSecureContext||
+    !window.DeviceMotionEvent||typeof DeviceMotionEvent.requestPermission!=='function')return;
+  if(pref.gyroNeedsTap)return status('请在陀螺仪设置中重试授权',true);
+  renewing=true;
+  try{
+   const granted=await DeviceMotionEvent.requestPermission();
+   if(mode()==='off'||!touch)return;
+   if(granted==='granted'){permitted=true;retry=false}
+   else{pref.gyroNeedsTap=true;save();fail('未获授权，请允许此网站访问运动与方向')}
+  }catch{fail('授权失败，请在陀螺仪设置中重试')}
+  finally{renewing=false;if(permitted&&!retry)connect()}
  }
  function open(){
   if(mode()==='off')return status('已关闭 · 选「仅开镜」开始试用');
@@ -295,52 +312,62 @@ const gyro=(()=>{
   connect()
  }
  function calibrate(){
-  if(retry)return select(mode());
+  if(retry){permitted=false;return select(mode())}
   if(!ready||!preview())return;
-  calibration={x:0,y:0,n:0,begin:null};status('请将手机静置约 1 秒')
+  calibration={x:0,y:0,squares:0,n:0,begin:null};status('请将手机静置约 1 秒')
  }
  function rotation(){
   const a=screen.orientation?.angle??window.orientation??0;
   return ((a+(isTurned()?90:0))%360+360)%360
  }
+  // Filter each axis independently so vertical recoil control cannot amplify lateral noise.
+  // Stop promptly at rest and discard the old tail on a direction reversal.
+  function smooth(rate,previous,dt){
+   const speed=Math.abs(rate);
+   if(speed<.18)return 0;
+   const gain=clamp((speed-.18)/.39,0,1);
+   const target=rate*gain*gain*(3-2*gain);
+   if(previous*target<0)previous=0;
+   const response=52+Math.min(140,8*speed);
+   return previous+(target-previous)*(1-Math.exp(-dt*response))
+  }
  function sample(e){
-  if(!listening||document.hidden||!touch)return;
+  if(!listening||document.hidden||!touch||!Number.isFinite(e.timeStamp))return;
   const test=state!=='playing'&&preview();
   if(!test&&state!=='playing')return stop();
   const r=e.rotationRate;
   // DeviceMotion rotationRate exposes angular velocity around device X and Y in degrees/s.
   if(!r||!Number.isFinite(r.alpha)||!Number.isFinite(r.beta)||Math.abs(r.alpha)>1500||Math.abs(r.beta)>1500)return;
   lastValid=performance.now();const now=e.timeStamp,dir=rotation();
-  if(!ready){ready=true;permitted=true;status('已连接 · 轻转手机测试方向')}
-  if(!last||now-last>125||angle!==dir||now<last){
+  if(!ready){ready=true;permitted=true;status(pref.gyroBias?.some(Boolean)?'已连接 · 已应用校准':'已连接 · 轻转手机测试方向')}
+  if(last===null||now-last>125||angle!==dir||now<last){
    reset();angle=dir;last=now;
-   if(calibration)calibration={x:0,y:0,n:0,begin:null};
+   if(calibration)calibration={x:0,y:0,squares:0,n:0,begin:null};
    return
   }
   if(now===last)return;
-  const dt=Math.min(.05,(now-last)/1000);last=now;
+  const dt=Math.min(.065,(now-last)/1000);last=now;
   if(calibration){
    const c=calibration;
    if(Math.hypot(r.alpha,r.beta)>3||c.n>2&&Math.hypot(r.alpha-c.x/c.n,r.beta-c.y/c.n)>1.35){
     calibration=null;status('检测到移动，请将手机放稳后再校准');return
    }
-   c.begin??=now;c.x+=r.alpha;c.y+=r.beta;c.n++;
+   c.begin??=now;c.x+=r.alpha;c.y+=r.beta;c.squares+=r.alpha*r.alpha+r.beta*r.beta;c.n++;
    if(now-c.begin>=900&&c.n>=10){
-    biasX=c.x/c.n;biasY=c.y/c.n;calibration=null;reset();status('校准完成 · 轻转手机测试方向')
+    const x=c.x/c.n,y=c.y/c.n;
+    calibration=null;reset();
+    if(c.squares/c.n-x*x-y*y>.18)return status('校准时有晃动，请放稳后重试');
+    biasX=x;biasY=y;pref.gyroBias=[x,y];save();status('校准完成 · 轻转手机测试方向')
    }
    return
   }
-  const isActive=test||(!game.action&&(mode()==='always'||ads));
-  if(!isActive){active=false;filteredX=filteredY=0;return}
-  if(!active){active=true;filteredX=filteredY=0;return}
+  const isActive=test||mode()==='always'||(ads&&!game.action);
+  if(!isActive){filteredX=filteredY=0;return}
   const x=r.alpha-biasX,y=r.beta-biasY;
   // Device X points up in landscape-primary on portrait-native phones.
   const pitch=dir===90?-y:dir===270?y:dir===180?-x:x;
   const yaw=dir===90?-x:dir===270?x:dir===180?y:-y;
-  const speed=Math.hypot(yaw,pitch);
-  const weight=1-Math.exp(-dt*(43+Math.min(100,speed*5)));
-  const dead=clamp((speed-.24)/.55,0,1);
-  filteredX+=(yaw*dead-filteredX)*weight;filteredY+=(pitch*dead-filteredY)*weight;
+  filteredX=smooth(yaw,filteredX,dt);filteredY=smooth(pitch,filteredY,dt);
   const zoom=test?(mode()==='ads'?1:0):game.aim;
   const scope=[1,1.08,.61][pref.gun];
   const hip=pref.gyroHip??defaults.gyroHip,scoped=(pref.gyroAds??defaults.gyroAds)*scope;
@@ -358,11 +385,11 @@ const gyro=(()=>{
   game.yaw=wrap(game.yaw+dx*step);game.pitch=clamp(game.pitch+dy*step,-1.35,1.35);
   if(dy<0)game.breath=Math.max(0,game.breath+dy*step)
  }
- function restore(){stop();biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
+ function restore(){stop();delete pref.gyroNeedsTap;biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
  window.addEventListener('pagehide',stop);
  window.addEventListener('pageshow',()=>{if(!retry)connect()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(preview())open()});
- return {defaults,stop,open,select,calibrate,restore,play(){if(retry&&mode()!=='off'&&touch)storageNotice('陀螺仪暂不可用，可在触控设置中重试');else connect()}}
+ return {defaults,stop,open,select,calibrate,restore,arm,play(){if(retry&&mode()!=='off'&&touch)storageNotice('陀螺仪暂不可用，可在触控设置中重试');else connect()}}
 })();
 
 function phoneSettings(){

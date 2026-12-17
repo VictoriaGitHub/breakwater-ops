@@ -45,62 +45,139 @@ function weld(root,key,flat=false){
 const painted=new T.MeshStandardMaterial({vertexColors:true,roughness:.65,metalness:.12});
 const alloy=finish('rail',0x485461,.66,.38,.00045),oxide=finish('oxide',0x222932,.39,.45,.0005),rubber=finish('rubber',0x171d23,.045,.76,.0007),brass=finish('brass',0xbc8034,.58,.39,.0005),brushed=finish('edge',0x89949a,.71,.32),fabric=finish('fabric',0x465349,.03,.9,.0015),glove=finish('glove',0x282f31,.045,.88,.0014),blackout=0x090d12;
 let gunParts,sideLight;
-function rifleModel(k,p,view){
- let gun=group(p),shell=[alloy,finish('smg',0x374443,.38,.43,.00055),finish('sand',0xaa8a5c,.44,.45,.0008)][k],len=[.344,.214,.478][k],muzzle=-.315-len,optic=k===2?.077:k===1?.051:.061;
- const B=(...a)=>bevel(gun,...a),tube=(mat,x,y,z,r,l,n=24)=>rod(gun,mat,[x,y,z-l/2],[x,y,z+l/2],r,r,n);
- B(shell,0,.005,-.094,.104,.114,.418,.014);B(oxide,0,-.049,-.094,.112,.045,.42,.009);
- B(shell,0,-.077,-.222,.106,.073,.145,.012);B(rubber,0,-.108,-.223,.112,.018,.152,.005);
- B(oxide,0,.048,-.091,.084,.05,.404,.009);tube(oxide,0,.005,.14,.042,.21);B(rubber,0,-.01,.25,.097,.107,.24,.019);B(rubber,0,-.065,.36,.11,.215,.062,.015);
- B(oxide,0,-.136,.011,.072,.18,.075,.012).rotation.x=-.33;
- B(oxide,0,-.12,-.089,.036,.014,.128);B(oxide,0,-.094,-.135,.038,.063,.014);B(alloy,0,-.09,-.068,.012,.05,.013).rotation.x=.3;
- B(oxide,0,.012,-.306-len/2,.094,.094,len,.017);
- tube(blackout,0,.012,muzzle-.065,.023,.161);tube(alloy,0,.012,muzzle-.05,.028,.044);tube(k===1?oxide:rubber,0,.012,muzzle-.176,.035,.196);
- for(let j=0;j<9;j++)tube(j===7?brass:alloy,0,.012,muzzle-.094-j*.006,.0356,.0025);
- for(let j=0;j<6;j++)tube(oxide,0,.012,muzzle-.218-j*.009,.036,.004);
- let end=muzzle-.278;B(oxide,0,.068,(muzzle+.092)/2,.072,.013,.092-muzzle,.004);
- for(let z=.084;z>muzzle;z-=.018)B(alloy,0,.079,z,.075,.012,.01,.002);
- for(let s of [-1,1]){
- B(shell,s*.047,.006,-.302-len*.5,.012,.074,len,.005);for(let j=0;j<Math.floor(len/.039);j++){let z=-.326-j*.039;B(blackout,s*.054,.021,z,.007,.016,.027,.0035);B(blackout,s*.054,-.008,z,.007,.012,.028,.003)}
- B(oxide,s*.052,.005,-.135,.014,.046,.145,.005);B(blackout,s*.06,.008,-.145,.009,.024,.11,.004);B(alloy,s*.064,.008,-.15,.006,.013,.084,.003);
- for(let [z,y] of [[.063,.028],[.048,-.034],[-.022,-.031],[-.23,.019],[-.274,-.035],[-.317,.014]]){rod(gun,brushed,[s*.052,y,z],[s*.059,y,z],.008,.008,8);rod(gun,blackout,[s*.059,y,z],[s*.060,y,z],.004,.004,6)}
- B(oxide,s*.057,-.019,-.011,.018,.015,.067).rotation.x=-.43;
- B(oxide,s*.057,.044,.065,.048,.019,.048);for(let j=0;j<6;j++)B(brushed,s*.0815,.044,.048+.006*j,.003,.015,.002,.001);
- }
- stamp(gun,['AR · 416   /   5.56','VX-9  /  PDW','SR-25  /  7.62'][k],-.055,-.014,-.244,.093,.022,'#e5e4d9',-pi/2);
- stamp(gun,'B W   /   0'+(k+1),-.0595,-.05,-.107,.086,.018,'#ced4da',-pi/2);
- B(brass,-.058,-.044,-.245,.007,.009,.058);
- // Charging handle, rear sight and textured adjustment controls
- B(oxide,0,.047,.092,.14,.025,.027,.006);B(alloy,0,.044,.106,.068,.019,.018,.005);
- B(blackout,0,.086,-.145,.091,.021,.155,.005);B(alloy,0,.104,-.145,.092,.028,.132,.005);
- B(oxide,0,.117,-.14,.104,.029,.097,.01);
- for(let s of [-1,1])for(let z of [-.107,-.178]){rod(gun,alloy,[s*.047,.105,z],[s*.061,.105,z],.012,.012,8);rod(gun,blackout,[s*.061,.105,z],[s*.062,.105,z],.006,.006,6)}
- let z0=k===2?-.078:-.125,oy=.166;
- if(k===1){
- for(let s of [-1,1]){B(oxide,s*.049,oy,-.13,.014,.087,.038);B(alloy,s*.039,oy+.046,-.13,.014,.032,.038).rotation.z=s*.78}
- B(oxide,0,oy+.058,-.13,.067,.014,.038);B(brass,0,oy+.065,-.13,.012,.003,.015)
- }else{
- let depth=k===2?.177:.072;for(let j=0;j<4;j++){let z=z0-j*depth/3;hoop(gun,j===0?alloy:oxide,0,oy,z,optic,.0095,1.5)}
- let housing=geometry('sight'+k,()=>new T.CylinderGeometry(optic+.008,optic+.008,depth,48,1,true));
- let sleeve=shape(gun,housing,shell,0,oy,z0-depth/2,1,1,1);sleeve.rotation.x=pi/2;
- let liner=shape(gun,geometry('liner'+k,()=>new T.CylinderGeometry(optic-.008,optic-.008,depth,48,1,true)),innerScope,0,oy,z0-depth/2,1,1,1);liner.rotation.x=pi/2;
- for(let i=0;i<4;i++)hoop(gun,i===1?brass:rubber,0,oy,z0+.014-i*.005,optic,.006,.6);
- for(let i=0;i<30;i++){let a=i*tau/30;B(i%5===0?brushed:oxide,Math.sin(a)*(optic+.006),oy+Math.cos(a)*(optic+.006),z0-.015,.005,.005,.025,.001).rotation.z=-a}
- rod(gun,oxide,[0,oy+optic,-.152],[0,oy+optic+.031,-.152],.025,.026,24);
- for(let j=0;j<4;j++)cyl(gun,j===2?alloy:rubber,0,oy+optic+.012+j*.005,-.152,.028,.003);
- rod(gun,oxide,[-optic,oy,-.152],[-optic-.034,oy,-.152],.024,.026,24);
- for(let j=0;j<4;j++)rod(gun,j===2?brass:alloy,[-optic-.01-j*.005,oy,-.152],[-optic-.012-j*.005,oy,-.152],.026,.026,22);
- rod(gun,alloy,[optic,oy,-.152],[optic+.022,oy,-.152],.019,.02,16)
- }
- let glass=shape(gun,geometry('lens',()=>new T.CircleGeometry(1,48)),glassMat,0,oy,z0-.013,optic-.008,optic-.008,1);
- if(k===1)glass.scale.x=.043;
- B(oxide,-.069,.029,-.361,.041,.036,.111,.009);tube(alloy,-.071,.032,-.438,.019,.085);tube(blackout,-.071,.032,-.473,.022,.026);
- B(rubber,0,.071,muzzle+.016,.042,.04,.041);B(oxide,0,.105,muzzle+.016,.008,.039,.015);B(amber,0,.121,muzzle+.025,.005,.005,.005);
- weld(gun,'gun'+k);
- let mag=group(p,0,-.093,-.217);mag.rotation.x=-.14;
- let md=k===1?.076:.115;
- bevel(mag,rubber,0,-.097,0,.078,.203,md,.009);for(let s of [-1,1])for(let j=-1;j<2;j++)bevel(mag,oxide,s*.039,-.086,j*md*.28,.006,.14,.012,.003);bevel(mag,k===1?brass:alloy,0,-.193,0,.088,.025,md+.009);weld(mag,'mag'+k);
- return {gun,mag,end,optic}
+// See MODEL-CREDITS.txt for the CC0 source meshes and materials.
+const dockAssets={};
+async function unpackDock(buffer){
+ const bytes=new Uint8Array(buffer),end=bytes.indexOf(10);
+ if(end<1||end>2048)throw Error('场景模型数据不完整');
+ const manifest=JSON.parse(new TextDecoder().decode(bytes.subarray(0,end)));let start=end+1;
+ await Promise.all(manifest.map(async([id,len])=>{
+  const chunk=buffer.slice(start,start+len);start+=len;if(chunk.byteLength!==len)throw Error('场景模型下载不完整');
+  if(['gun','mag','truck','gantry'].includes(id)){
+   const d=new DataView(chunk),n=d.getUint32(0,true),m=d.getUint32(4,true);
+   let p=new Float32Array(3*n),no=new Int8Array(3*n),u=new Uint16Array(2*n);
+   for(let i=0;i<n;i++){let k=i*14+8;for(let j=0;j<3;j++){p[i*3+j]=d.getInt16(k+j*2,true)/30000;no[i*3+j]=d.getInt8(k+6+j)}u[2*i]=d.getUint16(k+10,true);u[2*i+1]=d.getUint16(k+12,true)}
+   const mesh=new T.BufferGeometry();mesh.setAttribute('position',new T.BufferAttribute(p,3));mesh.setAttribute('normal',new T.BufferAttribute(no,3,true));mesh.setAttribute('uv',new T.BufferAttribute(u,2,true));mesh.setIndex(new T.BufferAttribute(new Uint16Array(chunk,8+n*14,m),1));mesh.computeBoundingSphere();dockAssets[id]=mesh
+  }else{
+   const url=URL.createObjectURL(new Blob([chunk],{type:'image/webp'})),img=new Image();
+   try{await new Promise((ok,bad)=>{img.onload=ok;img.onerror=bad;img.src=url});
+    const tex=new T.Texture(img);tex.flipY=false;if(!/Metal|Normal/.test(id))tex.colorSpace=T.SRGBColorSpace;
+    tex.anisotropy=touch?2:4;tex.needsUpdate=true;dockAssets[id]=tex
+   }finally{URL.revokeObjectURL(url)}
+  }
+ }));
+ if(!dockAssets.gun||!dockAssets.gantry||!dockAssets.truck)throw Error('装备与港机');
 }
+function receiver(k,view,mag){
+ const A=dockAssets,key='receiver'+[k,view,mag];
+ return geometry(key,()=>{
+  let g=(mag?A.mag:A.gun).clone(),pos=g.attributes.position,sx=mag?[2.07,1.76,2.34][k]:1.94,sy=mag?[1.38,1.62,1.03][k]:1.43,sz=[1.43,1.32,1.54][k];
+  const ix=g.index.array,filter=[];
+  if(view&&!mag){for(let i=0;i<ix.length;i+=3){if(Math.max(pos.getZ(ix[i]),pos.getZ(ix[i+1]),pos.getZ(ix[i+2]))>-.135)filter.push(ix[i],ix[i+1],ix[i+2])}g.setIndex(filter)}
+  for(let i=0;i<pos.count;i++){
+   let z=pos.getZ(i),y=pos.getY(i),x=pos.getX(i);
+   if(z>.16)z=.16+(z-.16)*[1,.64,1.19][k];if(k===1&&z<-.09)z=-.09+(z+.09)*.68;
+   if(mag)z=.079+(z-.079)*[1,.67,1.12][k];
+   pos.setXYZ(i,-x*sx,y*sy-.07+(mag?.093:0),-z*sz-.085)
+  }
+  const norm=g.attributes.normal;for(let i=0;i<norm.count;i++){
+   const v=V(-norm.getX(i)/sx,norm.getY(i)/sy,-norm.getZ(i)/sz).normalize();norm.setXYZ(i,v.x,v.y,v.z)
+  }
+  g.computeBoundingSphere();return g
+ })
+}
+function rifleModel(k,p,view){
+ const A=dockAssets,gun=group(p),mag=group(p,0,-.093,0),opt=group(gun),fixed=group(gun);let node=fixed;
+ const tint=[0xfff9ed,0x76959c,0xffc88c][k];
+ const key='metal9'+k;
+ if(!paintBank.has(key))paintBank.set(key,new T.MeshStandardMaterial({map:A.gunColor,color:tint,metalnessMap:A.gunMetal,roughnessMap:A.gunMetal,metalness:.72,roughness:.86,normalMap:A.gunNormal,normalScale:new T.Vector2(.82,.82),envMapIntensity:1.12,side:T.DoubleSide}));
+ const receiverMat=paintBank.get(key);
+ gun.add(new T.Mesh(receiver(k,view,false),receiverMat));mag.add(new T.Mesh(receiver(k,view,true),receiverMat));
+ let optic=[.061,.052,.084][k],oy=.166,z0=[-.114,-.116,-.07][k],depth=[.098,.052,.263][k];
+ const B=(...a)=>bevel(node,...a),tube=(c,x,y,z,r,len,n=16)=>rod(node,c,[x,y,z-len/2],[x,y,z+len/2],r,r,n);
+ const body=finish('phosphate',0x30363a,.58,.4,.00032),trim=finish('cerakote'+k,[0xb09260,0x587177,0x9c7846][k],.36,.56,.00035);
+ const end=[-1.014,-.752,-1.278][k],L=[.167,.185,.274][k];
+ tube(body,0,.013,end+L/2,.028,L,24);
+ for(let t of [.024,.035,.046,L-.023,L-.012])tube(t===L-.023?trim:oxide,0,.013,end+t,.029,.006);
+ tube(blackout,0,.013,end,.019,.005);
+ node=opt;B(body,0,.067,z0-depth*.54,.08,.018,depth+.043,.004);
+ B(oxide,0,.084,z0-depth*.54,.089,.023,depth+.02,.007);
+ for(let s of [-1,1]){
+  for(let z of [z0-.024,z0-depth+.015])rod(opt,brushed,[s*.044,.078,z],[s*.05,.078,z],.008,.008,8);
+  B(trim,s*.044,.081,z0-depth*.47,.006,.007,depth*.32,.002);
+ }
+ if(k===1){
+  for(let s of [-1,1]){
+   B(body,s*.053,.146,z0-.023,.013,.107,.06,.005);
+   B(body,s*.042,.209,z0-.023,.014,.041,.06,.005).rotation.z=s*.73;
+   B(trim,s*.061,.119,z0-.026,.008,.035,.037,.003);
+  }
+  B(oxide,0,.224,z0-.023,.068,.014,.06,.005);B(blackout,0,.104,z0,.077,.026,.05);
+  for(let j=-2;j<=2;j++)B(j===0?amber:alloy,.009*j,.106,z0+.026,.005,.004,.002,.001)
+ }else{
+  const sleeve=(r,l,z,mat)=>{let m=shape(opt,geometry('collar'+[r,l],()=>new T.CylinderGeometry(r,r,l,48,1,true)),mat,0,oy,z,1,1,1);m.rotation.x=pi/2};
+  sleeve(optic+.007,depth,z0-depth/2,body);sleeve(optic-.009,depth,z0-depth/2,innerScope);
+  for(let [j,z] of [z0,z0-.009,z0-.026,z0-depth+.006,z0-depth].entries())hoop(opt,j===2?trim:j===1?alloy:rubber,0,oy,z,optic-.001,.009,1.12,32);
+  for(let j=0;j<32;j++){let a=j*tau/32;let o=box(opt,j%8===0?trim:oxide,Math.sin(a)*(optic+.009),oy+Math.cos(a)*(optic+.009),z0-.015,.006,.004,.021);o.rotation.z=-a}
+  for(let j=0;j<2;j++){
+   const h=optic+.006,z=z0-depth*.56;
+   for(let [i,r] of [.027,.024,.027,.029,.027].entries()){
+    let a=h+i*.007,b=a+.0071;
+    rod(opt,i===1?trim:i===4?alloy:body,j?[-a,oy,z]:[0,oy+a,z],j?[-b,oy,z]:[0,oy+b,z],r,r,22)
+   }
+   for(let i=0;i<16;i++){let a=tau*i/16,q=.029*Math.sin(a),l=z+.029*Math.cos(a);
+    box(opt,i%4===0?brushed:oxide,j?-h-.024:q,j?oy+q:oy+h+.024,l,j?.013:.004,j?.004:.013,.004)}
+  }
+  if(k===2){for(let z of [-.134,-.274]){hoop(opt,trim,0,oy,z,optic+.007,.007,1.76,32);B(body,0,.095,z,.124,.04,.036)}}
+ }
+ const lens=shape(opt,geometry('optic9',()=>new T.CircleGeometry(1,48)),coatedOptic(k),0,oy,z0-.002,optic-.01,optic-.01,1);
+ if(k===1)lens.scale.y=.049;
+ node=fixed;const lampZ=[-.43,-.351,-.53][k];
+ B(body,-.054,.014,lampZ,.037,.044,.108);
+ tube(oxide,-.075,.025,lampZ-.037,.023,.159);tube(trim,-.075,.025,lampZ-.097,.024,.014);
+ tube(blackout,-.075,.025,lampZ+.045,.019,.01);
+ for(let s of [-1,1]){B(body,.046*s,.016,-.104,.011,.029,.11,.003);for(let j=-1;j<2;j++)rod(fixed,brushed,[.051*s,.015,-.104+j*.037],[.053*s,.015,-.104+j*.037],.004,.004,8)}
+ stamp(fixed,['BW  /  416','VX  /  09','SR  /  25'][k],-.052,-.016,-.19,.086,.019,'#d5d7cc',-pi/2,'#222728');
+ weld(fixed,'fittings9'+k);weld(opt,'accessories9'+k);
+ return {gun,mag,end,optic,opt,z0}
+}
+
+function coatedOptic(k){
+ const key='coatedOptic'+k;
+ if(!paintBank.has(key)){
+  const map=paint(256,256,(c,w,h)=>{
+   c.translate(128,128);let q=c.createRadialGradient(0,0,10,0,0,127);
+   q.addColorStop(0,'#3daecb02');q.addColorStop(.64,'#47acbc0e');q.addColorStop(.92,'#479cba3d');q.addColorStop(1,'#0c283e9c');
+   c.fillStyle=q;c.fillRect(-128,-128,256,256);
+   c.lineWidth=2;c.strokeStyle='#b0deeb91';c.beginPath();c.arc(0,0,117,-2.76,-1.81);c.stroke();
+   c.lineWidth=1;c.strokeStyle='#f6c38087';c.beginPath();c.arc(0,0,120,.54,1.46);c.stroke();
+   if(k===2){c.fillStyle='#0e141dd9';
+    for(let i=0;i<4;i++){c.rotate(pi/2);c.fillRect(-.85,8,1.7,112);c.fillRect(-2.2,60,4.4,60);
+    for(let j=1;j<=5;j++)c.fillRect(j%2?-3:-6,10*j+3,j%2?6:12,1.75)}
+   }else{c.strokeStyle='#fa593bee';c.lineWidth=3;c.beginPath();c.arc(0,0,18,0,tau);c.stroke()}
+   c.fillStyle='#ff3616';c.beginPath();c.arc(0,0,3,0,tau);c.fill()
+  });
+  paintBank.set(key,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false}))
+ }
+ return paintBank.get(key)
+}
+function wristUnit(rig,z){
+ const mount=group(rig,-.195,-.074,z+.204);
+ mount.rotation.set(-1.01,.25,-.32);
+ bevel(mount,rubber,0,0,0,.13,.095,.038,.015);
+ bevel(mount,alloy,0,0,.018,.117,.085,.018,.008);
+ bevel(mount,0x10191c,0,0,.027,.105,.073,.01,.004);
+ for(let s of [-1,1])for(let j of [-1,1])box(mount,brushed,.051*s,.035*j,.03,.006,.006,.005);
+ if(!paintBank.has('wrist9')){
+  let screen=paint(256,144,(c,w,h)=>{
+   c.fillStyle='#0e2326';c.fillRect(0,0,w,h);c.fillStyle='#6af1cd';c.font='bold 31px monospace';c.fillText('B W  /  07',18,40);
+   for(let i=0;i<16;i++){c.fillStyle=i<13?'#78eac3':'#2e655e';c.fillRect(17+i*14,59,9,23)}
+   c.font='bold 26px monospace';c.fillStyle='#b0dcd8';c.fillText('LINK    84%',18,121)
+  });paintBank.set('wrist9',new T.MeshBasicMaterial({map:screen}))
+ }
+ shape(mount,geometry('wrist9',()=>new T.PlaneGeometry(1,1)),paintBank.get('wrist9'),0,0,.033,.095,.059,1)
+}
+
 const innerScope=new T.MeshStandardMaterial({color:0x13171c,side:T.DoubleSide,roughness:.8}),glassMat=new T.MeshBasicMaterial({color:0x65bcd5,transparent:true,opacity:.1,depthWrite:false});
 
 
@@ -121,15 +198,15 @@ function rigLights(scene){
 }
 function equipModel(){
  handScene=new T.Scene();hand=new T.PerspectiveCamera(64,1,.016,8);rigLights(handScene);
- weapon=group(handScene);gunParts=rifleModel(pref.gun,weapon,true);let handRig=gunParts.palm=group(weapon),z=pref.gun===1?-.417:-.504;
- let A=[-.48,-.35,-.01],W=[-.104,-.104,z+.082];rod(handRig,fabric,A,W,.114,.071,18);
+ weapon=group(handScene);gunParts=rifleModel(pref.gun,weapon,true);let handRig=gunParts.palm=group(weapon),z=pref.gun===1?-.362:pref.gun===2?-.537:-.46;
+ let A=[-.48,-.35,-.01],W=[-.104,-.104,z+.082];rod(handRig,fabric,A,W,.117,.082,18);
  for(let j=0;j<8;j++){let t=.32+j*.075,a=V(...A).lerp(V(...W),t),b=V(...A).lerp(V(...W),t+.04);rod(handRig,j===6?rubber:fabric,a.toArray(),b.toArray(),.116-.041*t,.11-.038*t)}
  rod(handRig,glove,[-.156,-.138,z+.14],[-.063,-.062,z+.01],.076,.059);
  rod(handRig,rubber,[-.179,-.15,z+.164],[-.145,-.128,z+.12],.086,.082);rod(handRig,brass,[-.167,-.142,z+.149],[-.162,-.139,z+.143],.087);
  oval(handRig,glove,-.057,-.059,z,.075,.055,.099);oval(handRig,rubber,-.085,-.05,z+.018,.055,.051,.067);
  for(let j=0;j<4;j++){let a=z-.062+j*.037;oval(handRig,glove,.005,-.056,a,.069,.032,.021);oval(handRig,rubber,.059,-.032,a,.019,.035,.019);oval(handRig,oxide,-.103,-.058,a,.018,.023,.017)}
  rod(handRig,glove,[-.095,-.047,z+.048],[-.074,.021,z-.01],.034,.025);oval(handRig,glove,-.068,.023,z-.017,.024,.024,.044).rotation.x=.2;
- weld(handRig,'arm'+pref.gun);let trigger=group(weapon);rod(trigger,glove,[.23,-.272,.204],[.056,-.139,.02],.085,.062);oval(trigger,rubber,.043,-.135,.008,.063,.072,.073);weld(trigger,'trigger');
+ wristUnit(handRig,z);weld(handRig,'arm'+pref.gun);let trigger=group(weapon);rod(trigger,glove,[.23,-.272,.204],[.056,-.139,.02],.085,.062);oval(trigger,rubber,.043,-.135,.008,.063,.072,.073);weld(trigger,'trigger');
  flash=group(weapon,0,.012,gunParts.end);
  for(let j=0;j<6;j++){let a=j*pi/3;rod(flash,j%2?amber:hot,[0,0,0],[Math.cos(a)*.085,Math.sin(a)*.085,-.142],.027,.001,6)}
  rod(flash,litWhite,[0,0,0],[0,0,-.245],.041,.001);flash.visible=false;
@@ -158,14 +235,14 @@ async function decodeRanger(buffer){
  geom.setIndex(new T.BufferAttribute(new Uint16Array(buffer,k,size).slice(),1));k+=size*2;
  for(const [name,array,count,normalized] of [['position',pos,3],['normal',norm,3,true],['uv',uv,2,true],['skinIndex',ids,4],['skinWeight',weights,4]])geom.setAttribute(name,new T.BufferAttribute(array,count,!!normalized));
  const texture=async(data,color)=>{
-  const img=new Image(),url=URL.createObjectURL(new Blob([data],{type:'image/jpeg'}));
+  const img=new Image(),url=URL.createObjectURL(new Blob([data],{type:'image/webp'}));
   try{await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url});const tex=new T.Texture(img);tex.flipY=false;if(color)tex.colorSpace=T.SRGBColorSpace;tex.needsUpdate=true;return tex}finally{URL.revokeObjectURL(url)}
  };
  const [map,normalMap]=await Promise.all([texture(buffer.slice(k,k+colorBytes),true),texture(buffer.slice(k+colorBytes,k+colorBytes+buf.getUint32(12,true)),false)]);
- const far=new T.BufferGeometry(),count=buf.getUint32(16,true);
- if(!count||k+colorBytes+buf.getUint32(12,true)+count*2!==buffer.byteLength)throw Error('守卫模型不完整');
+ const far=new T.BufferGeometry(),count=buf.getUint32(16,true),distant=buf.getUint32(20,true);
+ if(!count||k+colorBytes+buf.getUint32(12,true)+(count+distant)*2!==buffer.byteLength)throw Error('守卫模型不完整');
  for(const name in geom.attributes)far.setAttribute(name,geom.attributes[name]);
- far.setIndex(new T.BufferAttribute(new Uint16Array(buffer.slice(-2*count)),1));rangerKit.far=far;
+ far.setIndex(new T.BufferAttribute(new Uint16Array(buffer.slice(-2*(count+distant),-2*distant)),1));rangerKit.far=far;const low=rangerKit.low=new T.BufferGeometry();for(const name in geom.attributes)low.setAttribute(name,geom.attributes[name]);low.setIndex(new T.BufferAttribute(new Uint16Array(buffer.slice(-2*distant)),1));
  rangerKit.geom=geom;rangerKit.mat=[0xffffff,0xfbe4bb,0xbad1ec,0xffe3c9].map(color=>new T.MeshStandardMaterial({map,normalMap,normalScale:new T.Vector2(.65,.65),color,side:T.DoubleSide,roughness:.81,metalness:.06}));
 }
 function fieldCarbine(parent,kind){
@@ -232,8 +309,8 @@ function rangerFigure(x,z,i){
   bevel(visor,0x15191c,.097*s,.128,.042,.025,.027,.093);
  }
  weld(visor,'goggles'+kind,true);
- const hp=heavy?128:90;
- const e={p,x,z,legs,torso:chest,mesh,arms,hips,head,weaponRoot,gun,f,kind,heavy,hp,base:hp,cd:1.1+rand(),hit:0,alert:0,phase:i*2.1,home:x,baseZ:z,dead:0,flash:0,pace:0,search:0,face:i*1.47,route:[],nav:0,stance:0,aimPose:0};
+ const hp=heavy?128:90,simpleGun=remoteGun(weaponRoot);
+ const e={p,x,z,legs,torso:chest,mesh,simpleGun,visor,uniform,arms,hips,head,weaponRoot,gun,f,kind,heavy,hp,base:hp,cd:1.1+rand(),hit:0,alert:0,phase:i*2.1,home:x,baseZ:z,dead:0,flash:0,pace:0,search:0,face:i*1.47,route:[],nav:0,stance:0,aimPose:0};
  poseRanger(e,0,0);return e
 }
 // Solve each elbow toward the weapon grip in local chest coordinates.
@@ -246,8 +323,8 @@ function armGrip(r,goal){
  r.b.quaternion.setFromUnitVectors(r.lower.clone().normalize(),next)
 }
 function poseRanger(e,run,dt){
- if(game){const range=touch?11:18,far=e.mesh.geometry===rangerKit.far;
-  e.mesh.geometry=dist(e,game)>range+(far?-1:1)?rangerKit.far:rangerKit.geom}
+ if(game){const d=dist(e,game),range=touch?11:18,far=e.mesh.geometry!==rangerKit.geom,low=e.mesh.geometry===rangerKit.low;
+  e.mesh.geometry=d>(touch?23:37)+(low?-1.5:1.5)?rangerKit.low:d>range+(far?-1:1)?rangerKit.far:rangerKit.geom}
  const down=e.stance||0,tilt=e.aimPose||0,beat=Math.sin(e.pace),t=e.poseTime=(e.poseTime||0)+dt;
  const reload=e.reloadT>0?Math.sin(pi*clamp(e.reloadT/e.reloadDuration,0,1)):0;
  e.hips.position.y=.902-down*.32+.025*Math.abs(beat)*run;
@@ -292,19 +369,154 @@ function hardcase(x,z,i){
  stamp(chest,isVault?'SECURE   /   07':'FIELD SUPPLY',0,.142,.444,.337,.068);
  for(let j=-1;j<=1;j++)bevel(lid,band,j*.071,.201,.445,.042,.012,.225).rotation.y=-.39;
  weld(chest,'case'+isVault,true);weld(lid,'lid'+isVault,true);
- return {p,x,z,i,lid,open:false}
+ const far=caseFar(isVault);p.add(far);far.visible=false;return {p,x,z,i,lid,chest,far,open:false}
 }
 
 
 let backdrop;
 function makeHorizon(){
- let geometry=new T.SphereGeometry(166,96,50),uv=geometry.attributes.uv;
+ let geometry=new T.SphereGeometry(166,56,30),uv=geometry.attributes.uv;
  for(let j=0;j<uv.count;j++)uv.setXY(j,uv.getX(j)*2+.2,(uv.getY(j)-.5)*2.52+.184);
  let clouds=polarSky.clone();clouds.mapping=T.UVMapping;clouds.wrapS=T.MirroredRepeatWrapping;clouds.needsUpdate=true;
  backdrop=new T.Mesh(geometry,new T.MeshBasicMaterial({map:clouds,side:T.BackSide,fog:false}));world.add(backdrop);
  world.environment=softLight();
 }
+// Static industrial props. One instance batch per geometry/paint, including per-instance tints.
+function harborBatch(parent){
+ parent.updateMatrixWorld(true);let groups=new Map(),shell=new T.MeshStandardMaterial({roughness:.77,metalness:.12});
+ parent.traverse(o=>{if(!o.isMesh)return;const m=o.material,mat=m.isMeshStandardMaterial&&!m.map&&!m.transparent?shell:m;
+ const k=o.geometry.uuid+mat.uuid;if(!groups.has(k))groups.set(k,{mat,items:[]});groups.get(k).items.push(o)});
+ for(let {mat,items} of groups.values()){
+  let mesh=new T.InstancedMesh(items[0].geometry,mat,items.length);
+  items.forEach((o,i)=>{mesh.setMatrixAt(i,o.matrixWorld);if(mat===shell)mesh.setColorAt(i,o.material.color)});
+  mesh.castShadow=mesh.receiveShadow=true;mesh.computeBoundingSphere?.();world.add(mesh)
+ }
+ parent.removeFromParent()
+}
+function metalSkin(c,w,h,base,door){
+ const bg=c.createLinearGradient(0,0,0,h);bg.addColorStop(0,'#ffffff32');bg.addColorStop(.17,'#ffffff05');bg.addColorStop(.73,'#121c2512');bg.addColorStop(1,'#07141d88');
+ c.fillStyle=base;c.fillRect(0,0,w,h);c.fillStyle=bg;c.fillRect(0,0,w,h);
+ const rib=door?53:w/24;
+ for(let i=0;i<w;i+=rib){
+  let g=c.createLinearGradient(i,0,i+rib,0);
+  for(const [p,col] of [[0,'#14171c50'],[.16,'#12161750'],[.19,'#02070a83'],[.31,'#0d131b99'],[.32,'#dae2ec17'],[.68,'#dce9f214'],[.71,'#d9e7f151'],[.81,'#dae2e82b'],[.84,'#111a242d'],[1,'#0a141b50']])g.addColorStop(p,col);
+  c.fillStyle=g;c.fillRect(i,0,rib,h)
+ }
+ for(let i=0;i<1350;i++){let x=rand()*w,y=rand()*h;c.fillStyle=rand()<.25?'#ffe1a917':'#10151c18';c.fillRect(x,y,.5+rand()*4,2+rand()*81)}
+ for(let j=0;j<290;j++){
+  let x=rand()*w,y=rand()<.58?h-rand()**3*78:rand()**3*58;
+  c.fillStyle='#46241995';c.fillRect(x,y,rand()*10,rand()*4);c.fillStyle='#c5723844';c.fillRect(x+1,y+2,1+rand()*4,rand()*48)
+ }
+ c.fillStyle='#f4eddbc9';c.textBaseline='top';
+ if(door){
+  c.font='bold 23px monospace';c.fillText('BWCU',27,36);c.fillText('442 9',27,65);
+  c.font='bold 14px monospace';['MAX. GR','30 480 KG','TARE','2 220 KG','NET','28 260 KG'].forEach((q,i)=>c.fillText(q,32,166+i*21));
+  c.fillStyle='#f5c046';c.fillRect(32,350,68,44);c.fillStyle='#171c1e';c.font='bold 17px Arial';c.fillText('2.9 m',42,361);
+  c.fillStyle='#9b9d92';c.fillRect(28,421,82,48);c.fillStyle='#2b353b';for(let i=0;i<6;i++)c.fillRect(31,425+i*7,32+rand()*40,3)
+ }else{
+  c.font='900 71px Arial';c.fillText('NORTHLINE',96,149);c.font='bold 18px monospace';c.fillText('BWCU 421 983 0',762,41);c.fillText('22G1',762,66);
+  c.fillStyle='#d9ad4d';c.fillRect(850,252,53,39);c.fillStyle='#101419';c.fillText('2.9m',856,263)
+ }
+ speck(c,w,h,38000)
+}
+function doorSkin(col){
+ const key='door'+col;
+ if(!skins[key])skins[key]=skin(paint(256,512,(c,w,h)=>metalSkin(c,w,h,col,true)));
+ return skins[key]
+}
+function dockFleet(){
+ const a=dockAssets,heavy=new T.MeshStandardMaterial({map:a.gantryColor,roughness:.76,metalness:.12,side:T.DoubleSide}),orange=new T.MeshStandardMaterial({map:a.truckColor,roughness:.66,metalness:.14,side:T.DoubleSide});
+ for(let [x,z,angle,s] of [[12,-55,1.26,20],[-54,11,2.97,19],[57,22,-.1,23],[-10,56,-1.26,20]]){
+  let m=shape(world,a.gantry,heavy,x,.744*s-1.1,z,s,s,s);m.rotation.y=angle;m.castShadow=true
+ }
+ for(let [x,z,q] of [[3.95,26,-1],[-12,23,0],[25,-3,2],[-26,-24,1]]){
+  let r=q*pi/2,s=2.04,dx=Math.round(Math.sin(r)),dz=Math.round(Math.cos(r));
+  const truck=shape(world,a.truck,orange,x+dx*.64,.71*s,z+dz*.64,s,s,s);truck.rotation.y=r;
+  block(x,z,dx?2.45:1.46,dx?1.46:2.45,1.27,0,false);
+  block(x+dx*1.04,z+dz*1.04,dx?.24:1.31,dx?1.31:.24,2.78,0,false);
+  const p=group(yard,x,0,z);p.rotation.y=r;
+  for(let j of [-1,1])box(p,0xd4a035,j*.96,.009,0,.073,.012,3.13)
+ }
+}
+function caseFar(vault){
+ let m=new T.Group(),c=vault?0x9f332b:0x465347,b=vault?0xff3024:0xeeba37;
+ box(m,0x1d252a,0,.34,0,1.36,.64,.87);box(m,c,0,.322,0,1.37,.39,.89);box(m,c,0,.66,0,1.37,.108,.87);
+ for(let s of [-1,1]){box(m,b,s*.49,.46,0,.111,.533,.9);box(m,b,0,.355,.452*s,.31,.049,.026)}
+ weld(m,'farCache'+vault,true);return m
+}
+function remoteGun(parent){
+ let g=group(parent);box(g,0x1c252d,0,0,.066,.08,.108,.55);box(g,0x141a22,0,-.088,.122,.05,.16,.081);box(g,0x2a3438,0,.088,.025,.071,.058,.16);box(g,0x20242b,0,.015,.435,.04,.04,.235);weld(g,'remoteGun',true);return g
+}
+function distanceDetails(g){
+ for(let c of g.crates){
+  c.p.visible=!fullyHidden(c,c.vault?1.19:.9,c.open?2:1.24);if(!c.p.visible)continue;
+  const far=!c.open&&dist(c,g)>(touch?10:15)+(c.far.visible?-.7:.7);
+  c.chest.visible=c.lid.visible=!far;c.far.visible=far
+ }
+ for(let e of g.guards){
+  if(e.hp<=0)continue;
+  e.p.visible=e.shade.visible=!fullyHidden(e,1.05,e.boss?2.14:2);if(!e.p.visible)continue;
+  const far=e.mesh.geometry!==rangerKit.geom;e.gun.visible=e.visor.visible=!far;e.uniform.visible=!far||e.boss||e.heavy;e.simpleGun.visible=far;
+ }
+}
+
+// A single baked ambient-occlusion layer for the quay. Keep the shipping lanes readable.
+function quaySurface(){
+ const contact=paint(1024,1024,(c,w,h)=>{
+  c.fillStyle='#fff';c.fillRect(0,0,w,h);let scale=w/83;
+  for(let b of wallList){
+   c.fillStyle='#303030';c.shadowColor='#101010';c.shadowBlur=12;
+   c.fillRect((41.5+b.x-b.w)*scale,(41.5+b.z-b.d)*scale,b.w*2*scale,b.d*2*scale)
+  }
+  c.shadowBlur=0;c.strokeStyle='#d3d3d3';c.lineWidth=1;
+  for(let j=35;j<1024;j+=92){c.beginPath();c.moveTo(0,j);c.lineTo(1024,j);c.stroke();c.beginPath();c.moveTo(j,0);c.lineTo(j,1024);c.stroke()}
+  c.globalAlpha=.36;c.strokeStyle='#929292';
+  for(let r of [36,39,54,57]){c.lineWidth=3;c.beginPath();c.arc(460,838,r,-1.47,.15);c.stroke()}
+ });
+ contact.colorSpace=T.NoColorSpace;contact.channel=0;asphalt.aoMap=contact;asphalt.aoMapIntensity=.82;
+ asphalt.color.setRGB(.69,1.24,2.06);asphalt.roughness=.93;asphalt.metalness=.035;
+ asphalt.bumpMap=null;asphalt.roughnessMap=null;asphalt.envMapIntensity=.66;asphalt.needsUpdate=true;
+ // Weathered zone stencils, paint only. No obstacles in the route to extraction.
+ const zone=skin(paint(512,256,(c,w,h)=>{
+  c.fillStyle='#e5d7aa';c.font='900 144px Arial';c.textAlign='center';c.fillText('P  07',256,185);
+  c.fillRect(40,30,432,8);c.fillRect(40,217,432,8);
+  for(let i=0;i<9200;i++)c.clearRect(rand()*w,rand()*h,rand()*6,rand()*3)
+ }));zone.alphaTest=.42;
+ for(let [x,z] of [[-2.23,30.38],[12,8],[-20,-10],[2,-26]]){
+  let q=shape(yard,geometry('quayDecal',()=>new T.PlaneGeometry(1,1)),zone,x,.019,z,2.9,1.66,1);q.rotation.x=-pi/2
+ }
+ for(let x of [-3.9,3.9])for(let i=0;i<6;i++)box(yard,0xdfbc6a,x,.018,28.8+i*.52,.45,.009,.21).rotation.y=-.46;
+ for(let b of wallList)if(b.h>=6&&b.w>4){
+  for(let s of [-1,1]){
+   let xx=b.x+s*(b.w+.046);
+   box(yard,0x344d5a,xx,1.12,b.z,.1,2.24,b.d*2);
+   for(let j=-3;j<=3;j++)box(yard,0x41515a,xx,b.h*.5,b.z+j*b.d*.31,.18,b.h,.112);
+   for(let j=-2;j<=2;j++){
+    box(yard,0x213746,xx+s*.038,b.h-1.47,b.z+j*b.d*.376,.094,1.21,b.d*.31);
+    box(yard,0x657882,xx+s*.1,b.h-1.48,b.z+j*b.d*.376,.063,.053,b.d*.31)
+   }
+   box(yard,0xc1a357,xx+s*.056,2.26,b.z,.12,.104,b.d*2);
+   stamp(yard,'PIER  07',xx+s*.12,3.47,b.z,b.d*.94,1.02,'#f1d191',s*pi/2,'#273842')
+  }
+ }
+}
+
+// Only cull behind a solid wall when the entire silhouette fits its inset.
+function fullyHidden(o,r,top){
+ const eye=camera.position,dx=o.x-eye.x,dz=o.z-eye.z;
+ if(dx*dx+dz*dz<64)return false;
+ const height=Math.max(eye.y,top);
+ for(const b of wallList){
+  if(b.h<height||b.w<=r||b.d<=r)continue;
+  const ux=b.x-eye.x,uz=b.z-eye.z;
+  const t=clamp((ux*dx+uz*dz)/(dx*dx+dz*dz),0,1);
+  if(Math.abs(ux-t*dx)<b.w-r&&Math.abs(uz-t*dz)<b.d-r)return true
+ }
+ return false
+}
+
 function dockDetails(){
+ const wood=new T.MeshStandardMaterial({map:dockAssets.wood,roughness:.9,color:0xe4c89d});
  const concrete=finish('concrete',0x87929a,.04,.84,.05),ford=0x343e44,lamp=lit(0xffe7a5);
  for(let b of wallList){
  let w=b.w*2,d=b.d*2,x=b.x,z=b.z,h=b.h;
@@ -314,7 +526,7 @@ function dockDetails(){
  box(yard,concrete,x,.449,z+s*.389,3.33,.195,.095);box(yard,ford,x,.28,z+.466*s,3.34,.054,.033);
  }continue}
  if(h===1.85){
- for(let s of [-1,1]){for(let i=-3;i<=3;i++){box(yard,i%2?0x885632:0x996e43,x+i*.26,.918,z+.955*s,.252,1.58,.048);box(yard,i%2?0x8a613e:0x9e7754,x+.959*s,.918,z+i*.26,.049,1.58,.251)}
+ for(let s of [-1,1]){for(let i=-3;i<=3;i++){box(yard,wood,x+i*.26,.918,z+.955*s,.252,1.58,.048);box(yard,wood,x+.959*s,.918,z+i*.26,.049,1.58,.251)}
  beam(yard,0xb18b5d,[x-.804,.169,z+.991*s],[x+.804,1.66,z+.991*s],.12);
  for(let a of [-1,1]){box(yard,ford,x+.58*a,.924,z+1.057*s,.052,1.87,.021);box(yard,ford,x+.58*a,1.874,z,.056,.021,2.106);box(yard,ford,x+1.012*s,.924,z+.63*a,.024,1.88,.066)}
  }continue}
@@ -339,22 +551,16 @@ function dockDetails(){
  let wharf=group(yard,-7,0,-68);box(wharf,0x3b4d59,0,1,0,74,5,13);box(wharf,0x8b493c,0,3.5,0,73,.68,13);box(wharf,0xcdc7b8,-25,8,0,9,11,11);box(wharf,steel,-25,14,0,12,2,13);
  for(let i=-5;i<=5;i++)box(wharf,0x273a4c,-25+i,14,6.54,.85,1.08,.08);
  for(let j=0;j<6;j++)for(let k=0;k<j%3+1;k++)box(wharf,[0x506c70,0xa2543b,0x7b7866][(k+j)%3],-14+8*j,5.3+2.92*k,2,7.91,2.86,3);
- let ground=world.children.find(o=>o.material===asphalt);
- if(ground){
- let wet=paint(768,768,(c,w,h)=>{c.fillStyle='#d9d9d9';c.fillRect(0,0,w,h);for(let i=0;i<275;i++){let x=rand()*w,y=rand()*h;c.fillStyle=rand()<.3?'#515151':'#909090';c.beginPath();c.ellipse(x,y,rand()*84+6,rand()*11+1,-.14,0,tau);c.fill()}speck(c,w,h,224000)});
- wet.wrapS=wet.wrapT=T.RepeatWrapping;wet.repeat.set(7,7);wet.colorSpace=T.NoColorSpace;
- asphalt.roughnessMap=wet;asphalt.roughness=.96;asphalt.metalness=.17;asphalt.bumpMap=asphalt.map;asphalt.bumpScale=.026;asphalt.color.set(0xadb9c3);asphalt.envMapIntensity=.85;asphalt.needsUpdate=true;
  }
-}
 function animateRig(g,dt){
  let k=g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running,lean=loading?amount:0,lower=loading?0:amount;
  let step=Math.sin(stride)*swing,up=Math.abs(Math.sin(stride))*swing;
  let aspect=Math.min(1,screenW/screenH*.98),restX=.195*aspect;
- weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.066*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset+g.swayY*blend,-.422+.197*k+g.recoil*.048-.04*fast-.065*lean);
- weapon.rotation.set(.038*blend+g.recoil*.056+lower*.32+lean*.36-fast*.14,.133*blend+fast*.51-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
- gunParts.mag.position.y=-.093-(loading?.25*Math.pow(Math.sin(pi*phase),3):0);gunParts.mag.rotation.x=-.14+lean*.23;
+ weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*.048-.04*fast-.065*lean);
+ weapon.rotation.set(.038*blend+g.recoil*.056*blend+lower*.32+lean*.36-fast*.14,.133*blend+fast*.51-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
+ gunParts.mag.position.y=-.093-(loading?.25*Math.pow(Math.sin(pi*phase),3):0);gunParts.mag.rotation.x=lean*.23;
  gunParts.palm.position.set(lean*.053,-lean*.159,lean*.19);gunParts.palm.rotation.z=lean*.36;
- flash.visible=g.muzzle>0;sideLight.intensity=flash.visible?.85:0;
+ let sz=1-k*(pref.gun===2?.78:pref.gun===1?0:.27);gunParts.opt.scale.z=sz;gunParts.opt.position.z=gunParts.z0*(1-sz);flash.visible=g.muzzle>0;sideLight.intensity=flash.visible?.85:0;
  backdrop.position.copy(camera.position)
 }
 
@@ -366,7 +572,7 @@ function inspectGun(k){
  if(!showcase){showcase=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});showcase.setClearColor(0,0)}
  let cv=showcase.domElement;holder.replaceChildren(cv);inspectK=k;
  inspectScene=new T.Scene();rigLights(inspectScene);let topLight=new T.DirectionalLight(0xfff5de,2.1);topLight.position.set(-1,1,4);inspectScene.add(topLight);
- inspectCam=new T.PerspectiveCamera(28,1,.01,15);inspectCam.position.set(0,.01,2);turntable=group(inspectScene);let obj=group(turntable);obj.position.set(0,0,[.273,.207,.34][k]);rifleModel(k,obj,false);turntable.rotation.order='YXZ';turntable.rotation.y=1.26;turntable.rotation.x=.1;turntable.rotation.z=.067;
+ inspectCam=new T.PerspectiveCamera(28,1,.01,15);inspectCam.position.set(0,.01,2);turntable=group(inspectScene);let obj=group(turntable);obj.position.set(0,[.014,.057,0][k],[.327,.265,.44][k]);rifleModel(k,obj,false);turntable.rotation.order='YXZ';turntable.rotation.y=1.26;turntable.rotation.x=.1;turntable.rotation.z=.067;
  zoomLevel=1;inspectDrag=null;
  cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);inspectDrag=[e.clientX,e.clientY,e.pointerId]};
  cv.onpointermove=e=>{if(!inspectDrag||inspectDrag[2]!==e.pointerId)return;turntable.rotation.y+=(e.clientX-inspectDrag[0])*.014;turntable.rotation.x=clamp(turntable.rotation.x+(e.clientY-inspectDrag[1])*.014,-1.45,1.45);inspectDrag=[e.clientX,e.clientY,e.pointerId];drawGun()};
@@ -379,7 +585,7 @@ function drawGun(){
  let h=$('displayGun');if(!h||!turntable||!h.clientWidth)return;
  let w=h.clientWidth,v=h.clientHeight,d=Math.min(1.75,devicePixelRatio);
  if(showcase.domElement.width!==Math.floor(w*d)||showcase.domElement.height!==Math.floor(v*d)){showcase.setPixelRatio(d);showcase.setSize(w,v,false)}
- inspectCam.aspect=w/v;inspectCam.position.z=Math.max(1.58,[3.33,3.02,3.66][inspectK]/inspectCam.aspect)/zoomLevel;inspectCam.updateProjectionMatrix();showcase.render(inspectScene,inspectCam);
+ inspectCam.aspect=w/v;inspectCam.position.z=Math.max([1.61,1.7,1.61][inspectK],[3.33,3.02,3.66][inspectK]/inspectCam.aspect)/zoomLevel;inspectCam.updateProjectionMatrix();showcase.render(inspectScene,inspectCam);
 }
 function gunRoom(){
  show('guns','武器库','<div class="gunShow"><div id="displayGun"></div><span id="gunID"></span><small>拖动旋转　·　双击复位</small></div><div id="gunCards">'+guns.map((g,i)=>'<button class="choice" data-gun="'+i+'"><span><b>'+g.name+' · '+g.type+'</b><small>伤害 '+g.dmg+'　弹匣 '+g.size+'　射速 '+Math.round(60/g.delay)+'/分</small></span>'+rifle(i)+'</button>').join('')+'</div>'+btn('equipDone','完成配装'));
@@ -396,10 +602,10 @@ function performanceMode(renderer){
 }
 let simpleMode=false,quality=1,meanTime=0,samples=0;
 function frameHealth(delta){
- if(simpleMode||state!=='playing'||delta>.35||game.t<.9)return;
+ if((simpleMode&&!touch)||state!=='playing'||delta>.35||game.t<.9)return;
  meanTime+=delta;samples++;if(samples<48)return;
  let old=quality,ms=1000*meanTime/samples;
- if(ms>32)quality=Math.max(.63,quality-.14);else if(ms<18)quality=Math.min(1,quality+.08);
+ if(ms>(touch?24:32))quality=Math.max(touch?.71:.63,quality-.1);else if(ms<17.6)quality=Math.min(1,quality+.045);
  if(old!==quality)resize();meanTime=samples=0
 }
 

@@ -335,7 +335,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":false},{"url":"game.js?v=8.0.1","name":"战斗系统","size":40666,"image":false,"model":false},{"url":"market.js?v=8.0.1","name":"仓库与交易所","size":17447,"image":false,"model":false},{"url":"models.js?v=8.0.1","name":"场景模型","size":31597,"image":false,"model":false},{"url":"control.js?v=8.0.1","name":"守卫与移动","size":17019,"image":false,"model":false},{"url":"landscape.js?v=8.0.1","name":"触屏界面","size":18336,"image":false,"model":false},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":false},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":false},{"url":"ranger.bin","name":"特战队员模型","size":1214083,"image":false,"model":true}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=9.0.1","name":"战斗系统","size":39528,"image":false,"model":0},{"url":"market.js?v=9.0.1","name":"仓库与交易所","size":17447,"image":false,"model":0},{"url":"models.js?v=9.0.1","name":"场景模型","size":42706,"image":false,"model":0},{"url":"control.js?v=9.0.1","name":"守卫与移动","size":17019,"image":false,"model":0},{"url":"landscape.js?v=9.0.1","name":"触屏界面","size":18336,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){
@@ -356,7 +356,7 @@ bootMeter.begin();
     clearTimeout(timer);if(round!==attempt)return;
     if(xhr.status!==200||!xhr.response?.size||xhr.response.type.includes('text/html'))return fail();
     try{
-     if(a.model){window.rangerData=await xhr.response.arrayBuffer();a.ready=true;a.bytes=a.size;a.xhr=null;report();resolve();return}
+     if(a.model){window[a.model===1?'rangerData':'dockData']=await xhr.response.arrayBuffer();a.ready=true;a.bytes=a.size;a.xhr=null;report();resolve();return}
      const file=URL.createObjectURL(xhr.response.slice(0,xhr.response.size,a.image?'image/jpeg':'text/javascript'));
      if(a.image){
       const img=a.url==='port.jpg'?new Image():document.getElementById('horizon');
@@ -388,7 +388,7 @@ bootMeter.begin();
     clearInterval(slow);started=true;await ui.stage(90,'正在启动 3D 引擎');
     const scripts=assets.filter(a=>!a.image&&!a.model);
     for(const [i,a] of scripts.entries()){await runScript(a);ui.set(91+Math.floor(7*(i+1)/scripts.length),'正在初始化'+a.name)}
-    await ui.stage(99,'正在绑定角色骨骼');await decodeRanger(window.rangerData);delete window.rangerData;if(!window.gameReady)throw Error('游戏程序');
+    await ui.stage(99,'正在装配枪械与港区模型');await Promise.all([unpackDock(window.dockData),decodeRanger(window.rangerData)]);delete window.rangerData;delete window.dockData;if(!window.gameReady)throw Error('游戏程序');
     ui.set(100,'准备完毕','即将进入作战大厅');await ui.paint();ui.hide();
     if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).catch(()=>{})
    }catch(err){

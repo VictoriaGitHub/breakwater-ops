@@ -5,3 +5,13 @@ CC0 1.0 Universal — https://creativecommons.org/publicdomain/zero/1.0/
 Breakwater Ops adaptations include geometry packing, a reduced-detail mesh,
 skeletal rigging, procedural poses, and custom equipment and materials.
 The source model's CC0 dedication applies to the original model.
+
+Additional CC0 1.0 assets for the harbor and armory
+Assault Rifle v1 (LOD1), tevy — https://tevy.dev/models/assault-rifle
+Forklift, Mint — https://mint.gg/free-3d-models/forklift
+Port Container Crane, Mint — https://mint.gg/free-3d-models/port-container-crane
+Road Damaged Clean, Poly Haven — https://polyhaven.com/a/road_damaged_clean
+Rough Wood, Poly Haven — https://polyhaven.com/a/rough_wood
+
+Adaptations include mobile mesh reduction, quantization, texture compression,
+weapon variants, sights, equipment, animations and scene integration.

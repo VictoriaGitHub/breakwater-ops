@@ -1,0 +1,1 @@
+{"name":"暗潮行动 · BREAKWATER","short_name":"暗潮行动","lang":"zh-CN","display":"fullscreen","orientation":"landscape","start_url":"./","scope":"./","theme_color":"#0a141d","background_color":"#0a141d","icons":[{"src":"icon.png","type":"image/png","sizes":"512x512"},{"src":"small.png","type":"image/png","sizes":"192x192"}],"display_override":["fullscreen","standalone"],"id":"./"}

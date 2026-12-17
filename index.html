@@ -278,6 +278,63 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 @media(max-height:460px){#loading .loadBody{width:52%}#loadTitle{font-size:clamp(39px,13vh,59px);margin:3% 0 6%}#loadHint{margin-top:10px;min-height:1.55em}.loadBrand{gap:7px}.loadStatus{font-size:14px;margin-bottom:6px}#loadRetry{padding:8px 20px;margin-top:9px}}
 .mobileMode.landscapeTurn #loading .loadBody{align-self:center;margin:0 0 0 8%;width:52%}.landscapeTurn #loadTitle{font-size:13vw;margin:3% 0 6%}.landscapeTurn #loading .loadRadar{width:57%;right:-10%;top:48%}.landscapeTurn #loading:before{background:linear-gradient(90deg,#06101bf7,#07172462),var(--port-image,none) 59% 40% /cover}
 @media(prefers-reduced-motion:reduce){.loadRadar i,#loadFill:after{animation:none}}
+</style><style>#play #touch button[data-act],#play #leftShot,#play #pad{backdrop-filter:none;-webkit-backdrop-filter:none;touch-action:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#play #touch button[data-act]>*{pointer-events:none}
+#play #touch .shoot[data-act].pressed,#play #touch #leftShot.pressed{background:radial-gradient(#ffd25d9e,#b574148a);border-color:#ffeab0;box-shadow:inset 0 0 0 4px #ffe48a6b,0 0 0 4px #ffbf2938}
+#play #touch .shoot.pressed svg{transform:scale(.9)}
+#play #touch .shoot[data-act].hitSignal{border-color:white;box-shadow:inset 0 0 0 4px #fff6,0 0 12px #ffcd59ac}
+#play #touch .shoot[data-act].dry{background:#70382095;border-color:#ffac78}
+#play #touch button[data-act=aim].latched{color:#fff1ae;background:#86530acf;box-shadow:0 0 0 3px #ffdd532d}
+#play #pad.moving{opacity:1}
+#play #pad #nub{will-change:transform;pointer-events:none}
+#play #pad.boost #nub,#play #pad.locked #nub{border-color:#ffe599;background:linear-gradient(135deg,#fff1b7,#d7a436)}
+#play #pad.arming:before,#play #pad.primed:before,#play #pad.locked:before{content:'保持上推';position:absolute;top:-32px;left:50%;transform:translateX(-50%);background:#07151fda;color:white;font-size:12px;padding:2px 8px;border-radius:3px;white-space:nowrap}
+#play #pad.primed:before{content:'松手锁跑';color:#ffdc6b}
+#play #pad.locked:before{content:'点按停止';color:#ffdc6b}
+#play #pad.locked #nub{transform:translateY(-72%)}
+.mobileMode #overlay #panel:has(#padMenu){width:min(840px,97%);max-height:calc(var(--stage-h) - 20px);padding:15px 20px;display:block}
+.mobileMode #panel:has(#padMenu) .between{margin-bottom:9px}
+.mobileMode #panel:has(#padMenu) h2{font-size:21px}
+#padMenu .prefTabs{display:flex;gap:20px;border-bottom:1px solid #87afc939;margin-bottom:7px}
+#padMenu .prefTabs button{padding:7px 3px 9px;color:#a8c1d0;font-size:14px;font-weight:650;border-bottom:2px solid transparent}
+#padMenu .prefTabs [aria-pressed=true]{color:#ffda54;border-color:#ffda54}
+#padMenu .prefSet[hidden]{display:none!important}
+#padMenu .prefGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(14px,3.8vw,35px)}
+#padMenu .prefLine{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:5px 0;font-size:14px;min-height:44px}
+#padMenu .keyChoices{display:flex;gap:2px;border-radius:5px;padding:2px;background:#07141e;border:1px solid #415460}
+#padMenu .keyChoices button{padding:7px 11px;min-width:45px;border-radius:3px;font-size:13px;white-space:nowrap;color:#b7ccd7}
+#padMenu .keyChoices button[aria-pressed=true]{color:#12222b;background:#ffda55;font-weight:bold}
+#padMenu label input{flex:1;min-width:60px;max-width:60%;margin:0;touch-action:none;height:32px}
+#padMenu label b{width:29px;color:#ffda55;text-align:right;font-variant-numeric:tabular-nums}
+#padMenu .prefSet p{font-size:12px;line-height:1.55;margin:6px 0 12px;color:#a1bdcf}
+#padMenu .prefEnd{display:flex;justify-content:space-between;gap:12px}
+#padMenu .prefEnd button{padding:10px 12px;margin:0;font-size:14px;width:min(45%,176px);border-radius:4px}
+#padMenu .prefEnd .alt{background:transparent;border:1px solid #7892a14d}
+@media(max-height:350px){.mobileMode #overlay #panel:has(#padMenu){padding:9px 14px}#padMenu .prefLine{padding:1px 0;min-height:36px}#padMenu .prefSet p{margin:4px 0 6px}#padMenu .prefTabs button{padding:3px 0 6px}}
+@media(max-width:640px){#padMenu .prefGrid{grid-template-columns:1fr}#padMenu .prefTabs{gap:12px}#padMenu .prefLine{min-height:42px}.mobileMode #overlay #panel:has(#padMenu){padding:12px 14px}}
+
+#play #touch .manualKey{left:var(--kx)!important;top:var(--ky)!important;bottom:auto!important;right:auto!important;margin:0!important}
+.mobileMode #overlay #panel:has(#padMenu){height:min(352px,calc(var(--stage-h) - var(--in-top) - var(--in-bottom) - 24px));display:flex;flex-direction:column}
+#padMenu{flex:1;display:flex;flex-direction:column}
+#padMenu .prefEnd{margin-top:auto}
+#padMenu #moveKeys{background:#ffd64314;color:#ffe788;border:1px solid #ffda5870;padding:9px 12px;border-radius:4px;align-self:center;font-size:14px}
+#play.editingKeys{background:linear-gradient(#041321aa,#051728c9),var(--port-image) center / cover;z-index:8}
+#play.editingKeys:before{position:absolute;inset:0;content:'';background:linear-gradient(#d1f5ff11 1px,transparent 1px),linear-gradient(90deg,#d1f5ff11 1px,transparent 1px);background-size:32px 32px;background-position:center}
+#play.editingKeys #view,#play.editingKeys #hud,#play.editingKeys #injury,#play.editingKeys #relic{visibility:hidden}
+#play.editingKeys #pause,#play.editingKeys #fieldBag,#play.editingKeys #fieldFull,#play.editingKeys #quickMap{pointer-events:none;opacity:.46}
+#play.editingKeys #quickMap{background:#051724cc;border:1px dashed #fff9}
+#play.editingKeys #quickMap:after{content:'地图'}
+#play.editingKeys #touch:before{content:'＋';font:26px/1 Arial;color:#fff9;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+#play.editingKeys #touch :is(button[data-act],#pad,#leftShot){opacity:1;cursor:grab;border-style:dashed;transition:none}
+#play.editingKeys #touch .movingKey{z-index:6;border:2px solid #ffdd52!important;background:#6f5619!important}
+#play.editingKeys #touch .blockedKey{background:#a23329!important;border-color:#ffa897!important}
+#layoutBar{position:absolute;top:calc(var(--in-top) + 11px);left:50%;transform:translateX(-50%);z-index:12;display:grid;text-align:center;min-width:230px;pointer-events:none}
+#layoutBar>div{display:flex;gap:5px;justify-content:center}
+#layoutBar button{pointer-events:auto;white-space:nowrap;background:#102230;border:1px solid #92afbf8a;min-height:38px;border-radius:4px;padding:7px 13px;font-size:14px;font-weight:bold}
+#layoutBar #saveLayout{color:#0a202b;background:#ffd655;border-color:#ffd655}
+#layoutLabel{justify-self:center;padding:5px 10px;font-size:13px;text-shadow:0 1px 3px black;color:#fff}
+@media(max-width:710px){#layoutBar button{padding:5px 8px;font-size:12px}}
+@media(max-width:640px) and (orientation:portrait){.mobileMode #overlay #panel:has(#padMenu){height:auto;max-height:89dvh}}
 </style></head><body><div id="loading" role="status" aria-live="polite">
  <div class="loadRadar" aria-hidden="true"><i></i><b></b></div>
  <div class="loadBody">
@@ -335,7 +392,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=9.0.1","name":"战斗系统","size":39528,"image":false,"model":0},{"url":"market.js?v=9.0.1","name":"仓库与交易所","size":17447,"image":false,"model":0},{"url":"models.js?v=9.0.1","name":"场景模型","size":42706,"image":false,"model":0},{"url":"control.js?v=9.0.1","name":"守卫与移动","size":17019,"image":false,"model":0},{"url":"landscape.js?v=9.0.1","name":"触屏界面","size":18336,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=10.0.1","name":"战斗系统","size":38976,"image":false,"model":0},{"url":"market.js?v=10.0.1","name":"仓库与交易所","size":17447,"image":false,"model":0},{"url":"models.js?v=10.0.1","name":"场景模型","size":42766,"image":false,"model":0},{"url":"control.js?v=10.0.1","name":"守卫与移动","size":18045,"image":false,"model":0},{"url":"landscape.js?v=10.0.1","name":"触屏界面","size":30206,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){

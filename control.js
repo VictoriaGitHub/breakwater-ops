@@ -18,15 +18,16 @@ function occupied(x,z,h,r){
  return false
 }
 function travel(g,dt){
+ if(touch)mobileMotor(g,dt);
  let a=(keys.KeyD?1:0)-(keys.KeyA?1:0)+joy[0],b=(keys.KeyW?1:0)-(keys.KeyS?1:0)-joy[1],len=Math.hypot(a,b);
- let sprint=(keys.ShiftLeft||keys.ShiftRight||Math.hypot(...joy)>.93)&&!g.tired&&g.stamina>0&&len>.32&&!ads&&!fire&&!g.action&&!g.crouched;
- g.yaw+=((keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0))*dt*(ads?.94:2.02);
+ let sprint=(keys.ShiftLeft||keys.ShiftRight||g.sprintPush||g.runLocked)&&!g.tired&&g.stamina>0&&len>.32&&!ads&&!fire&&!g.action&&!g.crouched;
+ g.sprinting=!!sprint;g.yaw+=((keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0))*dt*(ads?.94:2.02);
  g.pitch=clamp(g.pitch+((keys.ArrowUp?1:0)-(keys.ArrowDown?1:0))*dt*(ads?.69:1.35),-1.35,1.35);
  let damp=Math.exp(-dt*14);g.crouch+=(Number(g.crouched)-g.crouch)*(1-damp);g.running+=(Number(!!sprint)-g.running)*(1-damp);
  g.swayX*=damp;g.swayY*=damp;g.land*=Math.exp(-dt*12);g.jumpOffset=g.land+.007*g.vy;
  let speed=g.speed*(g.crouched?2.22:sprint?7.8:ads?2.54:4.85)*(g.action?.kind==='med'?.6:1);
  let f=speed/Math.max(len,1),dx=f*(b*Math.sin(g.yaw)+a*Math.cos(g.yaw)),dz=f*(a*Math.sin(g.yaw)-b*Math.cos(g.yaw));
- let follow=1-Math.exp(-dt*(g.standing?(len?22:30):10));g.vx+=(dx-g.vx)*follow;g.vz+=(dz-g.vz)*follow;
+ let brake=dx*g.vx+dz*g.vz<0;let follow=1-Math.exp(-dt*(g.standing?(touch?(len?(brake?43:29):46):(len?22:30)):10));g.vx+=(dx-g.vx)*follow;g.vz+=(dz-g.vz)*follow;
  let oldX=g.x,oldZ=g.z;
  for(let n=Math.max(1,Math.ceil(dt/.015)),i=0;i<n;i++){
  let t=dt/n,old=g.height;g.vy-=18*t;g.height+=g.vy*t;
@@ -277,7 +278,7 @@ function abortAction(g){if(g.action){g.action=null;tone(205,.1,.08,100)}}
 function pressFire(){
  let g=game;if(state!=='playing')return;
  if(g.action&&(g.action.kind!=='reload'||g.ammo>0))abortAction(g);
- g.shotQueued=.14;fire=true;shoot()
+ g.shotQueued=touch?(g.cd>0&&g.cd<.075?g.cd+.024:0):.14;fire=true;shoot()
 }
 function tilt(dx,dy,scale){
  let g=game;if(!isFinite(dx+dy)||Math.abs(dx)>screenW*.67||Math.abs(dy)>screenH*.67)return;
@@ -298,7 +299,29 @@ function extraHUD(c,g,x,y,w,h,txt,rect,line,small){
  if(g.vault.open||!g.loot.length||small)return;
  if(g.job[2](g)&&g.exit===0)txt('悬赏已达成 · 等待撤离',x,y+h*.37,15,green,'center')
 }
-function updateTouch(){
- let a=document.querySelector('[data-act="aim"]'),d=document.querySelector('[data-act="duck"]');
- a.classList.toggle('latched',ads);d.classList.toggle('latched',game.crouched);syncActionIcons()
+function updateTouch(){drawThumbs()}
+// Reduce sensitivity inside a small visible target, never move the camera on the player's behalf.
+function thumbAssist(g,dt){
+ let desired=1;
+ if(!pref.noAssist&&(ads||fire)&&!g.action){
+  let best=1;
+  for(const e of g.guards){
+   if(e.hp<=0)continue;
+   const d=dist(e,g);if(d>40||d<1)continue;
+   const span=clamp(.48/d+.014,.023,.102),x=wrap(bearing(g,e)-g.yaw)/span;
+   if(Math.abs(x)>=1)continue;
+   const y=(Math.atan2((1.27-.32*(e.stance||0))*(e.boss?1.07:1)-eyeY(g),d)-g.pitch)/(span*1.48);
+   const q=x*x+y*y;if(q>=best||!canSeePlayer(e,g))continue;
+   best=q
+  }
+  desired=1-(1-best)*(ads?.29:.21)
+ }
+ g.aimSlow=((g.aimSlow??1)-desired)*Math.exp(-dt*25)+desired
+}
+function thumbKick(g,kick){
+ const series=g.t-(g.lastShotTime??-3)<.235?(g.recoilBurst||0)+1:1;g.lastShotTime=g.t;g.recoilBurst=series;
+ const climb=kick*(.72+Math.min(5,series-1)*.043);
+ g.pitch=clamp(g.pitch+climb,-1.35,1.35);g.breath+=climb*.78;
+ const drift=[-.08,.15,.22,.1,-.15,-.21,-.12,.09][(series-1)%8];
+ g.yaw=wrap(g.yaw+kick*drift);g.recoil=Math.min(1.15,g.recoil+.75)
 }

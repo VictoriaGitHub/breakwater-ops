@@ -173,6 +173,7 @@ function closeTurn(){
  if(was==='start'){releaseLandscape();if(state==='result')lobby()}else pauseMenu()
 }
 function checkScreen(){
+ if(layoutSession){manualTurn=innerHeight>innerWidth;resize();return}if(touch&&state==='playing'&&fingers.size&&Math.abs(screenW-(isTurned()?innerHeight:innerWidth))>35)clearInput();
  if(innerWidth>=innerHeight){manualTurn=false;if(waitingTurn)finishTurn()}
  else if(touch&&state==='playing'&&!manualTurn){pause();awaitTurn('interrupted')}
  resize()
@@ -199,7 +200,7 @@ function syncLayout(){
  px('--pad-d',pad);px('--key-d',size);
  px('--left-shot-y',Math.max(m+17, leftY));
  $('leftShot').style.marginLeft=roomH-bot-pad-size < m+20? Math.round(pad+roomW*.051)+'px':'0';
- $('touch').style.setProperty('--bottom',(screenInfo.bottom+base)+'px'); document.body.classList.toggle('shortField',screenH<340);
+ $('touch').style.setProperty('--bottom',(screenInfo.bottom+base)+'px'); document.body.classList.toggle('shortField',screenH<340);applyLayout();
 }
 
 // Independent fingers for movement, camera, ADS, and either fire button.
@@ -228,90 +229,289 @@ function refreshControls(){
  for(const [a,n] of Object.entries({jump:'跳跃',duck:'蹲下',med:'治疗',reload:'换弹',aim:'开镜',use:'搜索'}))setGlyph(byAct(a),a,n);
  setGlyph(byAct('fire'),'fire','开火',false);setGlyph($('leftShot'),'fire','左手开火',false);
 }
-function settingsRow(key,title,choices){
- return '<div class="touchOption"><b>'+title+'</b><div>'+choices.map(([value,label])=>'<button data-option="'+key+'" data-choice="'+value+'" aria-pressed="'+(!!pref[key]===value)+'">'+label+'</button>').join('')+'</div></div>'
+function phoneSettings(){
+ const choice=(id,name,values,selected)=>'<div class="prefLine"><span>'+name+'</span><div class="keyChoices">'+values.map(([key,caption])=>'<button data-tune="'+id+'" data-val="'+key+'" aria-pressed="'+(key===selected)+'">'+caption+'</button>').join('')+'</div></div>';
+ const slide=(key,label,value,min=10,max=100,step=1)=>'<label class="prefLine"><span>'+label+'</span><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" id="'+key+'" data-slider value="'+value+'"><b>'+value+'</b></label>';
+ const controls=choice('aimMode','开镜方式',[['tap','点按'],['hold','按住'],['mix','混合']],aimMode())+
+ choice('quickADS','右手开火',[[false,'腰射'],[true,'开镜射击']],!!pref.quickADS)+
+ choice('fixedPad','移动摇杆',[[false,'浮动'],[true,'固定']],!!pref.fixedPad)+
+ choice('lockRun','上滑锁定跑步',[[false,'关闭'],[true,'开启']],!!pref.lockRun)+
+ choice('noAssist','瞄准减速',[[true,'关闭'],[false,'开启']],!!pref.noAssist)+
+ choice('leftShot','左手开火键',[[false,'隐藏'],[true,'显示']],pref.leftShot!==false);
+ const speed=slide('mobileSens','转向灵敏度',pref.mobileSens??pref.sens)+slide('mobileAds','开镜灵敏度',pref.mobileAds??pref.adsSens??60,15,110)+slide('fireSens','开火灵敏度',pref.fireSens??95,40,140)+choice('steadyTurn','转向曲线',[[false,'滑动加速'],[true,'固定速度']],!!pref.steadyTurn);
+ const view=slide('hudSize','按键大小',pref.hudSize??100,85,120,5)+slide('hudAlpha','按键不透明度',pref.hudAlpha??85,45,100,5)+slide('vol','音效音量',pref.muted?0:pref.vol,0,100)+'<button id="moveKeys">自定义按键位置　›</button>';
+ const tabs=['操作方式','灵敏度','界面与声音'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','滑动加速方便快速转身，慢拖便于微调。开镜和开火灵敏度按比例叠加，100 表示保持原速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。'];
+ show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
+ const menu=$('padMenu');let tab=0;
+ function switchTab(i){
+  tab=i;menu.querySelectorAll('[data-tab]').forEach((a,n)=>a.setAttribute('aria-pressed',String(i===n)));
+  menu.querySelectorAll('.prefSet').forEach((a,n)=>a.hidden=i!==n);$('panel').scrollTop=0
+ }
+ menu.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab!=null)return switchTab(+b.dataset.tab);
+  if(b.id==='ok')return back();if(b.id==='moveKeys')return openLayout();
+  if(b.id==='restoreTab'){
+   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}}][tab];
+   Object.assign(pref,init);labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
+  }
+  if(!b.dataset.tune)return;
+  const v=b.dataset.val;pref[b.dataset.tune]=v==='true'?true:v==='false'?false:v;
+  for(const el of b.parentNode.children)el.setAttribute('aria-pressed',String(el===b));save();refreshControls();syncLayout()
+ };
+ menu.oninput=e=>{
+  const a=e.target;if(!a.hasAttribute('data-slider'))return;
+  pref[a.id]=Number(a.value);a.nextElementSibling.textContent=a.value;
+  if(a.id==='vol'){pref.muted=false;labels()}else{save();if(a.id.startsWith('hud')){refreshControls();syncLayout()}}
+ }
 }
-function mobileOptions(){
- if(!touch)return '';
- pref.leftShot??=true;
- return '<div id="thumbSettings">'+settingsRow('fixedPad','移动摇杆',[[false,'浮动'],[true,'固定']])+settingsRow('holdAim','开镜方式',[[false,'点按'],[true,'按住']])+settingsRow('leftShot','开火布局',[[false,'双指'],[true,'三指']])+settingsRow('quickADS','右键开火',[[false,'腰射'],[true,'开镜射击']])+
- '<label>按键大小<input id="hudSize" type="range" min="85" max="120" step="5" value="'+(pref.hudSize??100)+'"><b>'+(pref.hudSize??100)+'%</b></label><label>按键透明度<input id="hudAlpha" type="range" min="0" max="55" step="5" value="'+(100-(pref.hudAlpha??85))+'"><b>'+(100-(pref.hudAlpha??85))+'%</b></label></div>'
+
+// Keep gesture ownership for the lifetime of each contact, even across button boundaries.
+let adsLatch=false,lookFinger=null;
+const aimMode=()=>pref.aimMode??(pref.holdAim===true?'hold':pref.holdAim===false?'tap':'mix');
+const keyEl={};for(const b of document.querySelectorAll('[data-act]'))keyEl[b.dataset.act]=b;
+const padNode=$('pad'),thumbNode=$('nub');
+function setSprint(on){
+ if(!game)return;game.runLocked=on;
+ padNode.classList.toggle('locked',on);
+ if(!on&&motionFinger===null)joy=[0,0]
 }
-document.addEventListener('click',e=>{
- const b=e.target.closest('[data-option]');if(!b)return;
- pref[b.dataset.option]=b.dataset.choice==='true';
- for(const a of b.parentNode.children)a.setAttribute('aria-pressed',a===b?'true':'false');
- save();refreshControls();syncLayout()
-});
-document.addEventListener('input',e=>{
- const a=e.target;if(!['hudSize','hudAlpha'].includes(a.id))return;
- pref[a.id]=a.id==='hudAlpha'?100-Number(a.value):Number(a.value);
- a.nextElementSibling.textContent=a.value+'%';save();refreshControls();syncLayout()
-});
+function syncTrigger(){
+ let aim=adsLatch;
+ for(const f of fingers.values())if(f.holding||f.autoAim)aim=true;
+ ads=aim;fire=shooters.size>0;
+ if((ads||fire)&&game.runLocked)setSprint(false);
+ keyEl.aim.classList.toggle('latched',ads)
+}
 function resetThumbs(){
- fingers.clear();shooters.clear();motionFinger=null;
- $('pad').style.removeProperty('transform');$('pad').classList.remove('boost');
- for(const b of document.querySelectorAll('.pressed'))b.classList.remove('pressed')
+ fingers.clear();shooters.clear();motionFinger=lookFinger=null;adsLatch=false;
+ padNode.style.removeProperty('transform');padNode.classList.remove('boost','locked','arming','moving','primed');
+ thumbNode.style.transform='';keyEl.aim.classList.remove('latched');
+ if(game){game.quickWait=false;game.runLocked=false;game.sprintPush=false;game.aimSlow=1;game.lockTime=0;game.recoilBurst=0}
+ for(const b of document.querySelectorAll('#touch .pressed'))b.classList.remove('pressed')
+}
+function capture(e,f){
+ const [x,y]=localPoint(e);Object.assign(f,{x,y,t:e.timeStamp,started:e.timeStamp,path:0,el:e.currentTarget});
+ try{f.el.setPointerCapture(e.pointerId)}catch{return false}
+ fingers.set(e.pointerId,f);return true
 }
 function stickMove(x,y,f){
- let dx=x-f.cx,dy=y-f.cy,r=f.d*.33,len=Math.hypot(dx,dy),force=clamp((len/r-.105)/.895,0,1);
- if(!len||!force)joy=[0,0];else joy=[dx*force/len,dy*force/len];
- $('nub').style.transform='translate('+joy[0]*r+'px,'+joy[1]*r+'px)';
- $('pad').classList.toggle('boost',force>.93&&!ads&&!game.crouched&&!game.tired)
+ const dx=x-f.cx,dy=y-f.cy,len=Math.hypot(dx,dy),r=f.d*.36;
+ // Radial dead zone with a longer low speed range for corner peeks.
+ const t=clamp((len/r-.082)/.918,0,1),power=t*(.69+.31*t);
+ joy[0]=len?dx*power/len:0;joy[1]=len?dy*power/len:0;
+ if(-joy[1]>.62&&Math.abs(joy[0])<.086)joy[0]=0;
+ const was=game.sprintPush;game.sprintPush=power>(was?.74:.915)&&-joy[1]>(was?.55:.73);
+ f.arm=!!pref.lockRun&&-dy>f.d*.89&&Math.abs(dx)<f.d*.4;
+ if(!f.arm)game.lockTime=0;
+ thumbNode.style.transform='translate3d('+joy[0]*r+'px,'+joy[1]*r+'px,0)';
+ padNode.classList.toggle('arming',f.arm)
 }
 function makeStick(e,floating){
  if(motionFinger!==null||state!=='playing'||!touch)return;
- const [x,y]=localPoint(e),p=$('pad'),d=p.offsetWidth;
- const baseX=p.offsetLeft+d/2,baseY=p.offsetTop+d/2;
- let cx=floating?clamp(x,screenInfo.left+d*.51,Math.max(screenInfo.left+d*.51,screenW*.32)):baseX;
- let cy=floating?clamp(y,Math.min(screenH*.58,screenH-screenInfo.bottom-d/2),screenH-screenInfo.bottom-d/2):baseY;
- const f={type:'stick',cx,cy,d};
- motionFinger=e.pointerId;fingers.set(e.pointerId,f);e.currentTarget.setPointerCapture(e.pointerId);
- p.style.transform='translate('+(cx-baseX)+'px,'+(cy-baseY)+'px)';stickMove(x,y,f)
+ const [x,y]=localPoint(e),d=padNode.offsetWidth;
+ const baseX=padNode.offsetLeft+d/2,baseY=padNode.offsetTop+d/2;
+ const cx=floating?clamp(x,screenInfo.left+d*.48,screenW*.36):baseX;
+ const cy=floating?clamp(y,screenH*.39,screenH-screenInfo.bottom-d*.43):baseY;
+ // Preserve the actual touch origin at the edge of a floating pad.
+ const f={type:'stick',cx:floating?x:cx,cy:floating?y:cy,d};
+ if(!capture(e,f))return;
+ motionFinger=e.pointerId;setSprint(false);game.lockTime=0;
+ padNode.style.transform='translate3d('+(cx-baseX)+'px,'+(cy-baseY)+'px,0)';padNode.classList.add('moving');stickMove(x,y,f)
 }
-$('pad').onpointerdown=e=>makeStick(e,false);
-$('pad').onpointermove=$('pad').onlostpointercapture=null;
-const oldViewDown=$('view').onpointerdown;
+padNode.onpointerdown=e=>makeStick(e,!pref.fixedPad);
+const desktopDown=$('view').onpointerdown;
 $('view').onpointerdown=e=>{
+ if(!touch)return desktopDown(e);
+ if(state!=='playing')return;
  const [x,y]=localPoint(e);
- if(touch&&state==='playing'&&!pref.fixedPad&&x<screenW*.35&&y>screenH*.37&&motionFinger===null)return makeStick(e,true);
- oldViewDown(e)
+ if(!pref.fixedPad&&x<screenW*.355&&y>screenH*.365&&motionFinger===null)return makeStick(e,true);
+ if(lookFinger===null&&capture(e,{type:'look'}))lookFinger=e.pointerId
 };
-function bindGun(b,type){
- b.onpointerdown=e=>{
-  if(state!=='playing'||!touch)return;
-  const id=e.pointerId,[x,y]=localPoint(e);
-  if([...fingers.values()].some(f=>f.el===b))return;
-  b.setPointerCapture(id);b.classList.add('pressed');
-  const f={type,x,y,el:b};fingers.set(id,f);
-  if(type==='aim'){if(pref.holdAim)ads=true;else ads=!ads;return}
-  if(type==='fire'&&pref.quickADS&&!ads){f.autoAim=true;ads=true}
-  shooters.add(id);pressFire()
- };
- b.onpointermove=b.onlostpointercapture=null
+function gunDown(e,type){
+ if(state!=='playing'||!touch)return;
+ for(const old of fingers.values())if(old.el===e.currentTarget)return;
+ const f={type};if(!capture(e,f))return;
+ f.el.classList.add('pressed');
+ if(type==='aim'){
+  const mode=f.mode=aimMode();f.prev=adsLatch;
+  if(mode==='tap'||mode==='mix'&&adsLatch)adsLatch=!adsLatch;
+  else f.holding=true;
+  syncTrigger();return
+ }
+ if(game.action&&(game.action.kind!=='reload'||game.ammo>0))abortAction(game);
+ f.autoAim=type==='fire'&&!!pref.quickADS;
+ const first=!shooters.size;
+ shooters.add(e.pointerId);syncTrigger();
+ if(!first&&type!=='left')return;
+ game.quickWait=first&&f.autoAim&&game.aim<.68&&game.ammo>0&&!game.action;
+ if(!game.quickWait)pressFire()
 }
-bindGun(byAct('fire'),'fire');bindGun($('leftShot'),'left');bindGun(byAct('aim'),'aim');
+for(const [b,type] of [[keyEl.fire,'fire'],[$('leftShot'),'left'],[keyEl.aim,'aim']])b.onpointerdown=e=>gunDown(e,type);
+for(const type of ['jump','duck','med','reload','use']){
+ const b=keyEl[type];b.onpointerdown=e=>{
+  if(state!=='playing'||!touch)return;
+  if(!capture(e,{type:'action'}))return;
+  b.classList.add('pressed');
+  if(type==='jump')jump();
+  else if(type==='duck'){setSprint(false);duck()}
+  else if(type==='use'&&game.action)abortAction(game);
+  else act(type)
+ }
+}
+function turnSample(f,s){
+ const [x,y]=localPoint(s),dx=x-f.x,dy=y-f.y,ms=Math.max(1,s.timeStamp-f.t);
+ f.x=x;f.y=y;f.t=s.timeStamp;
+ const len=Math.hypot(dx,dy);
+ if(!len||!Number.isFinite(len)||len>screenW*.8)return;
+ f.path+=len;
+ // A small touch slop applies once per button, never to a continuing swipe.
+ if(f.type!=='look'&&f.path<2.3)return;
+ const ref=clamp(850/screenW,.72,1.45);
+ const speed=len*ref/ms;
+ f.velocity=f.velocity==null?speed:f.velocity+(speed-f.velocity)*(1-Math.exp(-ms/27));
+ const g=game,zoom=g.aim;
+ const curve=pref.steadyTurn?1:.87+.13*clamp(f.velocity/.49,0,1)+.56*clamp((f.velocity-.6)/1.25,0,1)*(1-.68*zoom);
+ const lens=(pref.mobileAds??pref.adsSens??60)/100*(pref.gun===2?.61:pref.gun===1?1.08:1);
+ const slow=(g.aimSlow??1)+(1-(g.aimSlow??1))*clamp((f.velocity-.33)/.64,0,1);
+ const gain=.000113*(pref.mobileSens??pref.sens)*ref*curve*(1+zoom*(lens-1))*(fire?(pref.fireSens??95)/100:1)*slow;
+ const pitchDelta=dy*gain*.87;
+ g.yaw=wrap(g.yaw+dx*gain);g.pitch=clamp(g.pitch-pitchDelta,-1.35,1.35);
+ // Manual recoil compensation consumes the outstanding automatic return.
+ if(pitchDelta>0)g.breath=Math.max(0,g.breath-pitchDelta);
+ g.swayX=clamp(g.swayX-dx*ref*.000095,-.011,.011);g.swayY=clamp(g.swayY+dy*ref*.00007,-.008,.008)
+}
 window.addEventListener('pointermove',e=>{
  const f=fingers.get(e.pointerId);if(!f||state!=='playing'||!touch)return;
- const [x,y]=localPoint(e);
- if(f.type==='stick')return stickMove(x,y,f);
- if(f.type!=='left'){tilt(x-f.x,y-f.y,2.08);f.x=x;f.y=y}
-});
+ if(f.type==='stick'){const [x,y]=localPoint(e);return stickMove(x,y,f)}
+ if(f.type==='left'||f.type==='action')return;
+ if(f.type!=='look'&&lookFinger!==null){[f.x,f.y]=localPoint(e);f.t=e.timeStamp;return}
+ const samples=e.getCoalescedEvents?.();
+ if(samples?.length)for(const s of samples)turnSample(f,s);else turnSample(f,e)
+},{passive:true});
 function liftThumb(e){
  const f=fingers.get(e.pointerId);if(!f)return;
- fingers.delete(e.pointerId);f.el?.classList.remove('pressed');
- if(f.type==='stick'){motionFinger=null;joy=[0,0];$('nub').style.transform='';$('pad').style.removeProperty('transform');$('pad').classList.remove('boost')}
- if(f.type==='aim'&&pref.holdAim||f.autoAim)ads=false;
- if(shooters.delete(e.pointerId))fire=shooters.size>0
+ const up=e.type==='pointerup';
+ fingers.delete(e.pointerId);f.el.classList.remove('pressed');
+ if(f.type==='look')lookFinger=null;
+ if(f.type==='stick'){
+  motionFinger=null;game.sprintPush=false;
+  setSprint(up&&f.arm&&game.lockTime>=.16&&!ads&&!fire&&!game.crouched&&!game.action);
+  joy=game.runLocked?[0,-1]:[0,0];thumbNode.style.transform='';
+  padNode.style.removeProperty('transform');padNode.classList.remove('boost','moving','arming');game.lockTime=0;return
+ }
+ if(f.type==='aim'){
+  if(!up)adsLatch=f.prev;
+  else if(f.mode==='mix'&&!f.prev)adsLatch=e.timeStamp-f.started<225&&f.path<8;
+ }
+ if(shooters.delete(e.pointerId)){
+  if(game.quickWait&&up&&f.autoAim&&state==='playing'){game.quickWait=false;pressFire()}
+  if(!shooters.size){game.quickWait=false;if(!up)game.shotQueued=0}
+ }
+ syncTrigger()
 }
 for(const name of ['pointercancel','pointerup','lostpointercapture'])document.addEventListener(name,liftThumb,true);
+function mobileMotor(g,dt){
+ const stick=fingers.get(motionFinger);
+ if(stick?.arm&&g.sprintPush&&!ads&&!fire&&!g.crouched&&!g.action)g.lockTime+=dt;
+ else g.lockTime=0;
+ if(g.runLocked&&(ads||fire||g.action||g.crouched))setSprint(false)
+}
+function drawThumbs(){
+ const g=game;
+ padNode.classList.toggle('boost',!!g.sprinting);
+ padNode.classList.toggle('primed',g.lockTime>=.16);
+ keyEl.aim.classList.toggle('latched',ads);
+ keyEl.fire.classList.toggle('dry',!g.ammo);
+ keyEl.fire.classList.toggle('hitSignal',g.hit>.05);
+ syncActionIcons()
+}
+
+// Fractions of the safe playfield survive toolbar and viewport changes.
+let layoutSession=null;
+const layoutKeys={...keyEl,pad:padNode,left:$('leftShot')};
+const layoutBounds=()=>({x:screenInfo.left,y:screenInfo.top,w:screenW-screenInfo.left-screenInfo.right,h:screenH-screenInfo.top-screenInfo.bottom});
+function placeKey(b,point){
+ if(!point){b.classList.remove('manualKey');b.style.removeProperty('--kx');b.style.removeProperty('--ky');return}
+ const box=layoutBounds(),r=b.offsetWidth*.5;
+ const x=clamp(point[0]*box.w,r+5,box.w-r-5),y=clamp(point[1]*box.h,r+5,box.h-r-6);
+ b.style.setProperty('--kx',Math.round(box.x+x-r)+'px');b.style.setProperty('--ky',Math.round(box.y+y-r)+'px');b.classList.add('manualKey')
+}
+function obstructed(b){
+ const box=layoutBounds(),r=b.offsetWidth*.5,x=b.offsetLeft+r-box.x,y=b.offsetTop+r-box.y;
+ const m=$('quickMap').offsetWidth+15;
+ if(y-r<65||(x-r<m&&y-r<m)||Math.hypot(x-box.w*.5,y-box.h*.5)<r+32)return true;
+ if(y+r>box.h-40&&(x<165||x>box.w-132))return true;
+ for(const o of Object.values(layoutKeys)){
+  if(o===b||o.hidden)continue;
+  const q=o.offsetWidth/2,dx=o.offsetLeft+q-b.offsetLeft-r,dy=o.offsetTop+q-b.offsetTop-r;
+  if(Math.hypot(dx,dy)<q+r+3)return true
+ }
+ return false
+}
+function applyLayout(){
+ if(!touch||$('play').hidden)return;
+ const data=layoutSession?.positions||pref.thumbLayout||{};
+ for(const [k,b] of Object.entries(layoutKeys))placeKey(b,data[k]);
+ // If a saved position no longer fits the screen, fall back without erasing the saved layout.
+ for(let i=0;i<9;i++){
+  let changed=false;
+  for(const b of Object.values(layoutKeys))if(!b.hidden&&b.classList.contains('manualKey')&&obstructed(b)){placeKey(b,null);changed=true}
+  if(!changed)break
+ }
+}
+function openLayout(){
+ if(layoutSession)return;clearInput();
+ const field=$('play'),bar=document.createElement('div');
+ layoutSession={positions:{...pref.thumbLayout},hidden:field.hidden,turn:manualTurn};
+ bar.id='layoutBar';bar.innerHTML='<div><button id="undoLayout">取消</button><button id="resetLayout">重置位置</button><button id="saveLayout">保存布局</button></div><small id="layoutLabel">拖动按键调整位置</small>';
+ $('overlay').hidden=true;field.hidden=false;dialog='layout';field.classList.add('editingKeys');field.append(bar);
+ if(innerWidth<innerHeight)manualTurn=true;resize();
+ $('saveLayout').onclick=()=>closeLayout(true);$('undoLayout').onclick=()=>closeLayout(false);
+ $('resetLayout').onclick=()=>{layoutSession.positions={};applyLayout();$('layoutLabel').textContent='已恢复默认位置，保存后生效'}
+}
+function closeLayout(commit){
+ if(!layoutSession)return;const session=layoutSession;
+ if(commit){pref.thumbLayout=session.positions;save()}
+ $('play').classList.remove('editingKeys');$('play').hidden=session.hidden;
+ $('layoutBar')?.remove();manualTurn=session.turn&&innerWidth<innerHeight;layoutSession=null;
+ for(const b of Object.values(layoutKeys))b.classList.remove('movingKey','blockedKey');
+ resize();dialog='settings';$('overlay').hidden=false
+}
+function dragButton(e){
+ if(!layoutSession)return;
+ const key=Object.keys(layoutKeys).find(k=>layoutKeys[k].contains(e.target));
+ if(!key)return;
+ e.stopImmediatePropagation();e.preventDefault();
+ if(layoutSession.drag)return;
+ const b=layoutKeys[key],r=b.offsetWidth/2,[x,y]=localPoint(e);
+ b.setPointerCapture(e.pointerId);layoutSession.drag={id:e.pointerId,b,key,dx:b.offsetLeft+r-x,dy:b.offsetTop+r-y};
+ b.classList.add('movingKey')
+}
+$('play').addEventListener('pointerdown',dragButton,true);
+$('play').addEventListener('pointermove',e=>{
+ const a=layoutSession?.drag;if(!a||a.id!==e.pointerId)return;
+ const q=layoutBounds(),[x,y]=localPoint(e);
+ placeKey(a.b,[(x+a.dx-q.x)/q.w,(y+a.dy-q.y)/q.h]);
+ const bad=obstructed(a.b);a.b.classList.toggle('blockedKey',bad);
+ $('layoutLabel').textContent=bad?'此处会遮挡操作，请换个位置':'松手放置'
+},true);
+function dropButton(e){
+ const a=layoutSession?.drag;if(!a||a.id!==e.pointerId)return;
+ const ok=e.type==='pointerup'&&!obstructed(a.b),q=layoutBounds(),r=a.b.offsetWidth/2;
+ if(ok)layoutSession.positions[a.key]=[(a.b.offsetLeft+r-q.x)/q.w,(a.b.offsetTop+r-q.y)/q.h];
+ a.b.classList.remove('movingKey','blockedKey');layoutSession.drag=null;applyLayout();
+ $('layoutLabel').textContent=ok?'已放置，点保存布局生效':'已还原，避开按键和准星再试'
+}
+for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,dropButton,true);
+
 function syncActionIcons(){
- const q=byAct('use'),d=byAct('duck'),box=game.action?null:near();
- setGlyph(d,game.crouched?'stand':'duck',game.crouched?'站立':'蹲下');
+ const q=keyEl.use,d=keyEl.duck,box=game.action?null:near();
+ setGlyph(keyEl.aim,'aim',ads?'收镜':'开镜');setGlyph(d,game.crouched?'stand':'duck',game.crouched?'站立':'蹲下');
  setGlyph(q,game.action?'cancel':'use',game.action?'取消':box?.vault?'开锁':'搜索');
  q.classList.toggle('ready',!!box&&!game.action);q.classList.toggle('cancel',!!game.action);
- byAct('med').classList.toggle('ready',game.hp<65&&game.med>0);
- byAct('reload').classList.toggle('ready',game.ammo<6&&game.reserve>0)
+ keyEl.med.classList.toggle('ready',game.hp<65&&game.med>0);
+ keyEl.reload.classList.toggle('ready',game.ammo<6&&game.reserve>0)
 }
 refreshControls();
 

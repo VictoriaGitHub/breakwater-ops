@@ -1,5 +1,5 @@
-const root=new URL('./',self.location),id='breakwater-ops-9.0.1';
-const assets=["./","three.min.js","game.js?v=9.0.1","market.js?v=9.0.1","models.js?v=9.0.1","control.js?v=9.0.1","landscape.js?v=9.0.1","port.jpg","fjord.jpg","guard.bin","dock.bin","icon.png","small.png","app.webmanifest"].map(f=>new URL(f,root).href);
+const root=new URL('./',self.location),id='breakwater-ops-10.0.1';
+const assets=["./","three.min.js","game.js?v=10.0.1","market.js?v=10.0.1","models.js?v=10.0.1","control.js?v=10.0.1","landscape.js?v=10.0.1","port.jpg","fjord.jpg","guard.bin","dock.bin","icon.png","small.png","app.webmanifest"].map(f=>new URL(f,root).href);
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const c=await caches.open(id);
  const page=await fetch(root,{cache:'reload'});

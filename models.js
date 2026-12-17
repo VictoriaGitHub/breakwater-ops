@@ -553,11 +553,11 @@ function dockDetails(){
  for(let j=0;j<6;j++)for(let k=0;k<j%3+1;k++)box(wharf,[0x506c70,0xa2543b,0x7b7866][(k+j)%3],-14+8*j,5.3+2.92*k,2,7.91,2.86,3);
  }
 function animateRig(g,dt){
- let k=g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running,lean=loading?amount:0,lower=loading?0:amount;
+ let k=g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running*(touch?blend*blend:1),lean=loading?amount:0,lower=loading?0:amount;
  let step=Math.sin(stride)*swing,up=Math.abs(Math.sin(stride))*swing;
  let aspect=Math.min(1,screenW/screenH*.98),restX=.195*aspect;
- weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*.048-.04*fast-.065*lean);
- weapon.rotation.set(.038*blend+g.recoil*.056*blend+lower*.32+lean*.36-fast*.14,.133*blend+fast*.51-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
+ weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*(touch?.031:.048)-.04*fast-.065*lean);
+ weapon.rotation.set(.038*blend+g.recoil*(touch?.042:.056)*blend+lower*.32+lean*.36-fast*.14,.133*blend+fast*(touch?.33:.51)-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
  gunParts.mag.position.y=-.093-(loading?.25*Math.pow(Math.sin(pi*phase),3):0);gunParts.mag.rotation.x=lean*.23;
  gunParts.palm.position.set(lean*.053,-lean*.159,lean*.19);gunParts.palm.rotation.z=lean*.36;
  let sz=1-k*(pref.gun===2?.78:pref.gun===1?0:.27);gunParts.opt.scale.z=sz;gunParts.opt.position.z=gunParts.z0*(1-sz);flash.visible=g.muzzle>0;sideLight.intensity=flash.visible?.85:0;

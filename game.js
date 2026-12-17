@@ -16,11 +16,11 @@ function money(x){return '₡ '+x.toLocaleString('en-US')}
 function clock(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slice(-2)).join(':')}
 const btn=(id,s,c='primary')=>'<button class="'+c+'" id="'+id+'">'+s+'</button>', row=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>';
 function show(name,title,body,closable=true){$('panel').classList.remove('market');dialog=name;$('overlay').hidden=false;$('panel').innerHTML='<div class="between"><h2 id="dialogTitle">'+title+'</h2>'+(closable?btn('close',icon('close'),''):'')+'</div>'+body;if($('close')){$('close').ariaLabel='关闭';$('close').onclick=back}$('panel').scrollTop=0}
-function back(){if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog=''}
+function back(){if(dialog==='layout')return closeLayout(false);if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog=''}
 function lobby(){manualTurn=false;releaseLandscape();hideRelic();state='lobby';dialog='';$('overlay').hidden=$('play').hidden=true;$('lobby').hidden=false;resize();labels();if(document.pointerLockElement)document.exitPointerLock()}
 function armory(){gunRoom()}
-function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'推左摇杆，推到底冲刺':'左下区域滑动，推到底冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',pref.holdAim?'按住开镜，松手退出':'点按开镜，再点关闭')+row('触控布局','设置中切换双指或三指、调整大小')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
-function settings(){pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+(touch?mobileOptions():'')+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];labels()};$('ok').onclick=back}
+function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
+function settings(){if(touch)return phoneSettings();pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];labels()};$('ok').onclick=back}
 $('help').onclick=guide;$('settings').onclick=settings;$('arms').onclick=$('equipped').onclick=armory;$('home').onclick=()=>{$('start').focus()};
 
 $('sound').onclick=()=>{pref.muted=!pref.muted;if(!pref.vol){pref.vol=55;pref.muted=false}labels()};
@@ -154,32 +154,34 @@ function act(kind){let g=game;if(state!=='playing'||g.action)return;let sec,what
 if(kind==='use'){c=near();if(!c)return msg('靠近黄色物资箱再搜索');if(c.vault&&!g.key)return msg('密库已上锁，击败港督获取钥匙','#ff846e');sec=(c.vault?2.6:1.15)*(g.treasure?.55:1);what=c.vault?'密库解锁中':'正在搜索'}
 if(kind==='reload'){if(g.ammo===g.gun.size)return msg('弹匣已满');if(!g.reserve)return msg('备弹不足，请搜索物资箱');sec=g.gun.load;what='更换弹匣';tone(1700,.16,.27,0,0,true)}
 if(kind==='med'){if(g.hp>=100)return msg('生命值已满');if(!g.med)return msg('医疗包不足');sec=g.medic?1.075:2.15;what='正在治疗'}
-if(sec){fire=false;g.shotQueued=0;g.action={kind,c,what,sec,t:0}}}
+if(sec){if(touch){setSprint(false);g.quickWait=false;fire=kind==='reload'&&shooters.size>0}else fire=false;g.shotQueued=0;g.action={kind,c,what,sec,t:0}}}
 function finishAct(a){let g=game;g.action=null;if(a.kind==='use'){let c=a.c;c.open=true;c.lid.rotation.x=-1.43;
 if(c.vault)g.key=false;grab(g,c)}
 else if(a.kind==='reload'){let n=Math.min(g.reserve,g.gun.size-g.ammo);g.reserve-=n;g.ammo+=n;tone(2600,.17,.22,0,0,true)}
 else{g.med--;g.hp=Math.min(100,g.hp+60);tone(580,.33,.1,900);msg('治疗完成','#61f4cd')}}
 function tracer(a,b,c){let m=beam(active,c,a,b,.016);game.tracers.push({m,t:.065})}
 function shoot(){let g=game;if(g.cd>0||g.action||state!=='playing')return;if(!g.ammo){if(g.reserve)act('reload');else if(g.msgT<=0)msg('弹药耗尽，请搜索物资箱');return}
-g.ammo--;g.shotQueued=0;g.soundT=.62;g.noisePulse={x:g.x,z:g.z,at:g.t};g.cd=g.gun.delay+(g.cd>-.02?g.cd:0);bang(true);g.muzzle=.058;flash.rotation.z=rand()*6;
+g.ammo--;g.shotQueued=0;g.soundT=.62;g.noisePulse={x:g.x,z:g.z,at:g.t};g.cd=g.gun.delay+(touch?(g.t-g.lastShotTime<g.gun.delay+.026?Math.max(-.021,g.cd):0):(g.cd>-.02?g.cd:0));bang(true);g.muzzle=.058;flash.rotation.z=rand()*6;
 let spread=((1-g.aim)*(.006+g.walk*.011)+.001)*(g.crouched?.65:1)+(g.standing?0:.024),ang=g.yaw+(rand()-.5)*spread,el=g.pitch+(rand()-.5)*spread,dx=Math.sin(ang),dz=-Math.cos(ang),dy=Math.tan(el),y=eyeY(g),reach=wallRay(g.x,y,g.z,dx,dy,dz,100),target,head=false;
 if(dy<0)reach=Math.min(reach,-y/dy);
 for(let e of g.guards){if(e.hp<=0)continue;let x=e.x-g.x,z=e.z-g.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx),h=(y+d*dy)/(e.boss?1.07:1)+.36*(e.stance||0);if(d<0||d>=reach||side>(h>1.51?.235:.394)+(touch?.025:.004)*d||h<.36*(e.stance||0)||h>1.94)continue;reach=d;target=e;head=h>1.52}
 if(target){let e=target;e.lastHit=Math.round(g.gun.dmg*(head?2.5:1));e.hp-=e.lastHit;e.hit=.22;e.alert=6;e.wasHit=true;g.hit=.14;g.critical=head;g.lethal=e.hp<=0;tone(1500,.09,.13,490,.04);
 if(e.hp<=0){guardDown(g,e);g.kills++;g.killT=1.5;g.killText=head?'爆头击败':'击败守卫';tone(440,.17,.22,130,.1);e.f.visible=false}}
 if(reach<96){let m=box(active,target?hot:amber,g.x+dx*reach,y+dy*reach,g.z+dz*reach,.085,.1,.078);g.tracers.push({m,t:.095})}
-let kick=g.gun.kick*(1-.54*g.aim)*(g.crouched?.69:1);g.breath+=kick*.76;g.recoil=Math.min(1.3,g.recoil+.84);g.pitch=clamp(g.pitch+kick,-1.35,1.35);g.yaw+=(rand()-.5)*g.gun.kick*.44;
+let kick=g.gun.kick*(1-.54*g.aim)*(g.crouched?.69:1);if(touch){thumbKick(g,kick);return}g.breath+=kick*.76;g.recoil=Math.min(1.3,g.recoil+.84);g.pitch=clamp(g.pitch+kick,-1.35,1.35);g.yaw+=(rand()-.5)*g.gun.kick*.44;
 }
 function ai(e,dt){updateEnemy(e,dt)}
 function tick(dt){let g=game;g.t+=dt;if(g.redT>0&&(g.redT-=dt)<=0)hideRelic();if(g.t>=480)return end(false,'封锁时间已到');g.cd=Math.max(-.03,g.cd-dt);g.msgT-=dt;g.killT-=dt;g.hurt-=dt;g.hit-=dt;g.muzzle=(g.muzzle||0)-dt;
 g.soundT=Math.max(0,g.soundT-dt);g.shotQueued=Math.max(0,g.shotQueued-dt);travel(g,dt);
-if(touch)updateTouch();
+
 if(g.ammo===0&&g.reserve>0&&!g.action&&g.cd<=0)act('reload');
 if(g.action){let s=g.action;s.t+=dt;if(s.c&&(dist(s.c,g)>3.15||!clear(g,s.c,.75))){g.action=null;msg('已离开搜索范围')}else if(s.t>=s.sec)finishAct(s)}
-g.aim+=((ads&&!g.action?1:0)-g.aim)*Math.min(1,dt*14);
+let aiming=ads&&!g.action;
+if(touch){const rate=aiming?[18,23,15][pref.gun]:23;g.aim+=((aiming?1:0)-g.aim)*(1-Math.exp(-rate*dt));if(Math.abs(g.aim-Number(aiming))<.008)g.aim=Number(aiming);if(g.quickWait&&(!ads||g.aim>=.68))g.quickWait=false}
+else g.aim+=((aiming?1:0)-g.aim)*Math.min(1,dt*14);
 let recovery=g.breath*(1-Math.exp(-dt*9));g.breath-=recovery;g.pitch=clamp(g.pitch-recovery,-1.35,1.35);g.recoil*=Math.exp(-dt*9);
-if(touch&&(fire||ads)){let t=g.guards.filter(e=>e.hp>0&&dist(g,e)<32&&Math.abs(wrap(bearing(g,e)-g.yaw))<.15&&canSeePlayer(e,g)&&Math.abs(g.pitch-Math.atan2(1.31-.36*(e.stance||0)-eyeY(g),dist(g,e)))<.25).sort((a,b)=>Math.abs(wrap(bearing(g,a)-g.yaw))-Math.abs(wrap(bearing(g,b)-g.yaw)))[0];if(t){g.yaw+=wrap(bearing(g,t)-g.yaw)*dt*8;g.pitch+=(Math.atan2(1.34-.36*(t.stance||0)-eyeY(g),dist(g,t))-g.pitch)*dt*8}}
-if(fire||g.shotQueued>0)shoot();
+if(touch)thumbAssist(g,dt);
+if((fire||g.shotQueued>0)&&(!touch||!g.quickWait))shoot();
 for(let e of g.guards){ai(e,dt);if(state!=='playing')return}
 g.tracers=g.tracers.filter(s=>{s.t-=dt;if(s.t<=0)s.m.removeFromParent();return s.t>0});
 g.inside=dist(g,exitPoint)<3.22;
@@ -188,7 +190,7 @@ if(g.inside&&g.loot.length){g.exit+=dt;if(g.exit>=4)end(true)}else g.exit=0;
 function render(dt){
 let g=game,k=g.aim;
 camera.position.set(g.x,eyeY(g)+Math.sin(2*g.bob)*.019*g.walk*(1-k*.85),g.z);camera.rotation.set(g.pitch,-g.yaw,0,'YXZ');camera.fov=fixedFov(75+(g.gun.zoom-75)*k+(touch?0:g.running*5));camera.updateProjectionMatrix();camera.updateMatrixWorld();
-animateRig(g,dt);distanceDetails(g);
+if(touch)drawThumbs();animateRig(g,dt);distanceDetails(g);
 smoke.forEach((s,i)=>{let t=(g.t*.24+i/16)%1;s.position.set(Math.sin(i+g.t)*.38+t*1.42,t*7,.3*Math.cos(i+g.t));s.scale.setScalar(.72+t*3.4);s.material.opacity=.46*(1-t)});
 renderer.clear();renderer.render(world,camera);renderer.clearDepth();renderer.render(handScene,hand);drawHud()
 }
@@ -228,7 +230,7 @@ rect(space,base-7,bw,7,'#031722bb');rect(space,base-7,bw*g.hp/100,7,g.hp<30?red:
 rect(space,base+3,bw*g.stamina/100,3,gold);txt('+ '+g.hp,space,base-28,small?19:27,g.hp<30?red:white);txt((touch?'医疗 ':'[Q] 治疗  ')+g.med,space+bw,base-26,small?12:14,white,'right');
 if(!touch||h>=445)txt(g.gun.name,w-rightSpace,base-51,small?14:17,white,'right');txt(g.ammo+'',w-rightSpace-60,base-19,small?30:42,g.ammo<=5?gold:white,'right');txt('/ '+g.reserve,w-rightSpace,base-16,18,white,'right');
 if(!small&&!touch)txt((ads?'瞄准':'腰射')+'   /   '+(pref.gun===2?'精确':'全自动'),w-rightSpace,base-77,13,'#cbd9e0','right');
-if(!g.action){c.save();c.translate(x,y);let gap=7+g.recoil*11+g.walk*4;c.shadowBlur=3;c.shadowColor='#000';if(g.aim<.85)for(let i=0;i<4;i++){c.rotate(pi/2);rect(-1,gap,2,7,white)}
+if(!g.action){c.save();c.translate(x,y);let gap=touch?5.5+g.recoil*7+g.walk*3:7+g.recoil*11+g.walk*4;c.shadowBlur=3;c.shadowColor='#000';if(g.aim<.85)for(let i=0;i<4;i++){c.rotate(pi/2);rect(-1,gap,2,7,white)}
 rect(-1.6,-1.6,3.2,3.2,g.aim>.8?'#ff3925':white);
 if(g.hit>0){c.rotate(pi/4);for(let i=0;i<4;i++){c.rotate(pi/2);rect(-1.3,7,2.6,9,g.lethal?red:gold)}}
 if(g.hurt>0){c.setTransform(c.canvas.width/w,0,0,c.canvas.height/h,x*c.canvas.width/w,y*c.canvas.height/h);c.rotate(g.from-g.yaw);c.beginPath();c.arc(0,0,Math.min(114,h*.22),-1.98,-1.16);c.lineWidth=6;c.strokeStyle=red;c.stroke()}c.restore()}
@@ -261,10 +263,6 @@ document.addEventListener('mousemove',e=>{if(state==='playing'&&document.pointer
 window.addEventListener('pointermove',e=>{if(state!=='playing'||!drag||drag[2]!==e.pointerId||document.pointerLockElement)return;let [x,y]=localPoint(e);look(x-drag[0],y-drag[1],touch?2:1.5);drag=[x,y,e.pointerId]});
 function release(e){if(drag&&drag[2]===e.pointerId)drag=null;if(e.pointerType!=='touch'&&!touch){if(e.button===0)fire=false;if(e.button===2)ads=false}}
 window.addEventListener('pointerup',release);window.addEventListener('pointercancel',release);
-let pad=$('pad');
-function padMove(e){let r=pad.getBoundingClientRect(),a=e.clientX-r.left-r.width/2,b=e.clientY-r.top-r.height/2,x=isTurned()?b:a,y=isTurned()?-a:b,radius=r.width*.32,len=Math.hypot(x,y),d=Math.max(radius,len);joy=len<radius*.11?[0,0]:[x/d,y/d];$('nub').style.transform='translate('+joy[0]*radius*visualScale+'px,'+joy[1]*radius*visualScale+'px)'}
-pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);padMove(e)};pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))padMove(e)};pad.onlostpointercapture=()=>{joy=[0,0];$('nub').style.transform=''};
-document.querySelectorAll('[data-act]').forEach(b=>{let a=b.dataset.act;b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);if(a==='aim')ads=!ads;else if(a==='jump')jump();else if(a==='duck')duck();else if(a==='use'&&game.action)abortAction(game);else act(a)};b.onlostpointercapture=()=>{if(a==='fire')fire=false}});
 let last=performance.now(),menuLast=0;
 function loop(now){frameHealth((now-last)/1000);let dt=clamp((now-last)/1000,0,.085);last=now;if(state==='lobby'){if(now-menuLast>=32){weather(Math.min((now-menuLast)/1000,.08));menuLast=now}}else if(state==='playing'){let n=Math.ceil(dt/.021);for(let j=0;j<n&&state==='playing';j++)tick(dt/n);if(state==='playing')render(dt)}requestAnimationFrame(loop)}
 

@@ -318,4 +318,4 @@ refreshControls();
 touch=pref.device==='mobile'||(pref.device!=='pc'&&systemTouch.matches);
 deviceUI();window.onresize=null;checkScreen();requestAnimationFrame(loop);
 
-$("start").disabled=false;
+window.gameReady=true;

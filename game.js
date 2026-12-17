@@ -30,7 +30,7 @@ $('overlay').onclick=e=>{if(e.target===$('overlay')&&dialog!=='result')back()};
 document.addEventListener('click',e=>{if(e.target.closest('button')){unlock();tone(840,.075,.08,490)}},true);
 labels();
 const fx=$('fx').getContext('2d'),hud=$('hud').getContext('2d'),rain=Array.from({length:110},()=>[rand(),rand(),rand()]);
-function resize(){measureStage();safeEdges();syncLayout();let d=Math.min(devicePixelRatio,2);for(let c of [fx,hud]){if(c.canvas.width!==Math.floor(screenW*d)||c.canvas.height!==Math.floor(screenH*d)){c.canvas.width=screenW*d;c.canvas.height=screenH*d;}c.setTransform(d,0,0,d,0,0)}if(renderer){let ratio=Math.min(devicePixelRatio,1.4,Math.sqrt((simpleMode?460000:touch?900000:1950000)/(screenW*screenH)))*quality;if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);if(renderer.domElement.width!==Math.floor(screenW*ratio)||renderer.domElement.height!==Math.floor(screenH*ratio))renderer.setSize(screenW,screenH,false);hand.fov=fixedFov(64);camera.aspect=hand.aspect=screenW/screenH;camera.updateProjectionMatrix();hand.updateProjectionMatrix()}}
+function resize(){measureStage();safeEdges();syncLayout();let d=Math.min(devicePixelRatio,2);for(let c of [fx,hud]){if(c.canvas.width!==Math.floor(screenW*d)||c.canvas.height!==Math.floor(screenH*d)){c.canvas.width=screenW*d;c.canvas.height=screenH*d;}c.setTransform(d,0,0,d,0,0)}if(renderer&&camera&&hand){let ratio=Math.min(devicePixelRatio,1.4,Math.sqrt((simpleMode?460000:touch?900000:1950000)/(screenW*screenH)))*quality;if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);if(renderer.domElement.width!==Math.floor(screenW*ratio)||renderer.domElement.height!==Math.floor(screenH*ratio))renderer.setSize(screenW,screenH,false);hand.fov=fixedFov(64);camera.aspect=hand.aspect=screenW/screenH;camera.updateProjectionMatrix();hand.updateProjectionMatrix()}}
 screenW=innerWidth;screenH=innerHeight;
 function weather(dt){fx.clearRect(0,0,screenW,screenH);fx.strokeStyle='#d1eaff35';fx.lineWidth=.8;fx.beginPath();for(let a of rain){a[1]+=dt*(.35+a[2]*.55);a[0]-=dt*.085;if(a[1]>1||a[0]<0){a[0]=rand()*1.1;a[1]=0}let x=a[0]*screenW,y=a[1]*screenH;fx.moveTo(x,y);fx.lineTo(x-3*a[2],y+16*a[2])}fx.stroke()}
 
@@ -93,26 +93,43 @@ const lit=c=>new T.MeshBasicMaterial({color:c}),amber=lit(0xffcc2d),mint=lit(0x4
 function buildWeapon(){equipModel()}
 function guard(...a){return figure(...a)}
 function crate(...a){return hardcase(...a)}
-function prepare(){
+async function prepare(){
+await bootMeter.stage(7,"正在准备 3D 画面");
 if(!renderer){renderer=new T.WebGLRenderer({canvas:$('view'),antialias:true,alpha:false,powerPreference:'high-performance'});simpleMode=performanceMode(renderer);renderer.autoClear=false;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
-world=new T.Scene();camera=new T.PerspectiveCamera(75,1,.04,245);camera.rotation.order='YXZ';arena();
+world=new T.Scene();camera=new T.PerspectiveCamera(75,1,.04,245);camera.rotation.order='YXZ';await bootMeter.stage(18,'正在搭建码头与掩体');arena();
 let r=group(world,exitPoint.x,0,exitPoint.z);
 ring=new T.Mesh(new T.RingGeometry(3.05,3.22,72),new T.MeshBasicMaterial({color:0x3cffc6,side:T.DoubleSide}));ring.rotation.x=-pi/2;ring.position.y=.045;r.add(ring);
 for(let s of [-1,1])for(let b of [-1,1]){cyl(r,coal,s*2.26,.4,b*2.26,.088,.8);cyl(r,mint,s*2.26,.86,b*2.26,.066,.36)}
 smoke=[];let tex=paint(128,128,c=>{let g=c.createRadialGradient(64,64,0,64,64,63);g.addColorStop(0,'#55ffcce0');g.addColorStop(1,'#13f4b300');c.fillStyle=g;c.fillRect(0,0,128,128)});for(let j=0;j<16;j++){let s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,opacity:.33,depthWrite:false}));r.add(s);smoke.push(s)}
 }
-if(active)world.remove(active);active=group(world);buildWeapon();resize();
+await bootMeter.stage(44,'正在装配武器');if(active)world.remove(active);active=group(world);buildWeapon();resize();
 game={x:0,z:33,yaw:0,pitch:-.075,hp:100,med:3,t:0,ammo:guns[pref.gun].size,reserve:guns[pref.gun].size*5,gun:guns[pref.gun],loot:[],value:0,kills:0,exit:0,hurt:0,hit:0,action:null,cd:0,aim:0,recoil:0,bob:0,walk:0,stamina:100,msg:'',msgT:0,killT:0,map:false,guards:[],crates:[],tracers:[],hint:0};
-loadKit(game);resetMotor(game);initTravel(game);game.crates=[[-1.45,28.5],[14,25],[-17,14],[2,4],[-29,-12],[18,-6],[4,-20],[33,-33],[-5,-24],[25,9],[-33,32],[-16,-23]].map((q,i)=>crate(...q,i));
-game.guards=[[1.6,12],[-16,9],[16,-1],[7,-19],[25,-23],[-18,-15],[25,18],[-6,-5],[-8,-27],[32,3],[-28,1],[12,21],[2,-10],[15,-31],[-18,26]].slice(0,[5,9,15][pref.mode]).map((q,i)=>guard(...q,i));
+await bootMeter.stage(58,'正在布置物资箱');loadKit(game);resetMotor(game);initTravel(game);game.crates=[[-1.45,28.5],[14,25],[-17,14],[2,4],[-29,-12],[18,-6],[4,-20],[33,-33],[-5,-24],[25,9],[-33,32],[-16,-23]].map((q,i)=>crate(...q,i));
+await bootMeter.stage(72,'正在部署巡逻队');game.guards=[[1.6,12],[-16,9],[16,-1],[7,-19],[25,-23],[-18,-15],[25,18],[-6,-5],[-8,-27],[32,3],[-28,1],[12,21],[2,-10],[15,-31],[-18,26]].slice(0,[5,9,15][pref.mode]).map((q,i)=>guard(...q,i));
 secureArea(game);for(const e of game.guards){e.p.traverse(o=>o.castShadow=false);let shade=new T.Mesh(contactGeo,contactMat);shade.rotation.x=-pi/2;shade.position.set(e.x,.021,e.z);active.add(shade);e.shade=shade}
 renderer.shadowMap.needsUpdate=true;
 }
 function clearInput(){resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
 function lock(){if(touch||!$('view').requestPointerLock||document.pointerLockElement)return;try{let p=$('view').requestPointerLock();if(p?.catch)p.catch(()=>{})}catch{}}
-function start(){launchAction()}
-function enterField(){hideRelic();unlock();clearInput();$('lobby').hidden=$('overlay').hidden=true;dialog='';$('play').hidden=false;$('touch').hidden=!touch;
-try{prepare();state='playing';lock();tone(274,.3,.18,480);tone(628,.3,.12,628,.16);render(0)}catch(e){console.error(e);lobby();show('error','无法启动 3D 场景','<p>请使用启用硬件加速的 Chrome、Edge 或 Safari 打开游戏。</p>')}}
+function start(){if(!$('loading').hidden||$('start').disabled||!['lobby','result'].includes(state))return;launchAction()}
+async function enterField(){
+ if(state==='loading')return;
+ hideRelic();unlock();clearInput();state='loading';bootMeter.begin(true);
+ $('lobby').hidden=$('overlay').hidden=true;dialog='';$('play').hidden=false;$('touch').hidden=!touch;
+ resize();lock();
+ try{
+  await prepare();await bootMeter.stage(86,'正在准备光影与材质');
+  render(0);await bootMeter.stage(96,'正在绘制首帧');resize();render(0);
+  if(renderer.getContext().isContextLost())throw new Error('Lost WebGL context');
+  bootMeter.set(100,'部署完毕','行动开始');await bootMeter.paint();
+  clearInput();last=performance.now();state='playing';bootMeter.hide();checkScreen();
+  if(document.hidden)pause();
+  tone(274,.3,.18,480);tone(628,.3,.12,628,.16)
+ }catch(e){
+  console.error(e);clearInput();if(document.pointerLockElement)document.exitPointerLock();
+  bootMeter.fail('无法启动 3D 场景','请使用启用硬件加速的浏览器，或关闭其他标签页后重试。',()=>location.reload())
+ }
+}
 $('start').onclick=start;
 function pause(){if(state!=='playing')return;state='paused';clearInput();if(document.pointerLockElement)document.exitPointerLock();pauseMenu()}
 function pauseMenu(){show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;$('bag').onclick=showBag;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
@@ -227,7 +244,7 @@ if(!touch&&!document.pointerLockElement&&w>600)txt('拖动鼠标转向  ·  点�
 if(g.map){rect(0,0,w,h,'#03121dc9');let s=Math.min(w*.77,h*.72);radar(x-s/2,y-s/2,s);txt('雾港码头   /   战术地图',x,y-s/2-24,18,white,'center');txt('黄点 物资箱　红菱 密库　绿菱 撤离点',x,y+s/2+24,14,white,'center')}
 }
 function look(dx,dy,scale=1){tilt(dx,dy,scale)}
-onkeydown=e=>{let k=e.code;if(e.altKey&&k==='Enter'){e.preventDefault();if(!e.repeat)toggleGameFull();return}if(e.repeat&&['Escape','KeyM','Enter','KeyH'].includes(k))return;
+onkeydown=e=>{if(!$('loading').hidden)return;let k=e.code;if(e.altKey&&k==='Enter'){e.preventDefault();if(!e.repeat)toggleGameFull();return}if(e.repeat&&['Escape','KeyM','Enter','KeyH'].includes(k))return;
 if(waitingTurn){if(k==='Escape')closeTurn();return}if(k==='KeyB'&&dialog==='bag'){resume();return}if(k==='Escape'||k==='KeyP'){if(dialog)back();else if(state==='playing')pause();return}
 if(dialog)return;if(state==='lobby'){if(k==='Enter'&&document.activeElement.tagName!=='BUTTON'){e.preventDefault();start()}if(k==='KeyH')guide();return}
 if(state!=='playing')return;keys[k]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k))e.preventDefault();if(e.repeat)return;

@@ -231,6 +231,140 @@ function refreshControls(){
  for(const [a,n] of Object.entries({jump:'跳跃',duck:'蹲下',med:'治疗',reload:'换弹',aim:'开镜',use:'搜索'}))setGlyph(byAct(a),a,n);
  setGlyph(byAct('fire'),'fire','开火',false);setGlyph($('leftShot'),'fire','左手开火',false);
 }
+// Screen-relative angular rate. Keep the device's absolute heading out of the game.
+const gyro=(()=>{
+ const defaults={gyroMode:'off',gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false};
+ let listening=false,ready=false,requestId=0,watchdog=0,calibration=null,biasX=0,biasY=0;
+ let lastValid=0,last=0,angle=null,filteredX=0,filteredY=0,active=false,lastDot=0;
+ let message='',retry=false,permitted=false;
+ const mode=()=>pref.gyroMode||'off';
+ const preview=()=>dialog==='settings'&&!!$('gyroPanel')&&!$('gyroPanel').closest('section').hidden;
+ function reset(){
+  last=filteredX=filteredY=lastDot=0;active=false;angle=null;
+  if($('gyroDot'))$('gyroDot').style.transform=''
+ }
+ function status(text,again=false){
+  message=text;retry=again;
+  const label=$('gyroState'),action=$('gyroTest');if(!label||!action)return;
+  label.textContent=text;action.textContent=again?'重试':calibration?'校准中…':'静止校准';
+  action.disabled=!again&&(!ready||!!calibration);
+  $('gyroPanel').classList.toggle('connected',ready);
+  for(const b of document.querySelectorAll('[data-tune="gyroMode"]'))b.setAttribute('aria-pressed',String(b.dataset.val===mode()))
+ }
+ function stop(){
+  requestId++;clearTimeout(watchdog);window.removeEventListener('devicemotion',sample);
+  listening=ready=false;calibration=null;reset()
+ }
+ function fail(reason){
+  stop();status(reason,true);
+  if(state==='playing'&&touch)storageNotice(reason+'，仍可滑动瞄准')
+ }
+ function watch(){
+  clearTimeout(watchdog);
+  const wait=3200-(performance.now()-lastValid);
+  if(wait<=0)return fail('未收到旋转数据，请检查运动权限或换用系统浏览器');
+  watchdog=setTimeout(watch,Math.ceil(wait))
+ }
+ function connect(){
+  if(listening||!touch||document.hidden||mode()==='off'||(!preview()&&state!=='playing'))return;
+  if(!window.isSecureContext)return fail('请用 HTTPS 游戏网址打开');
+  if(!window.DeviceMotionEvent)return fail('当前浏览器不支持运动传感器');
+  reset();lastValid=performance.now();listening=true;status('正在检测陀螺仪…');
+  window.addEventListener('devicemotion',sample,{passive:true});watch()
+ }
+ async function select(value){
+  stop();pref.gyroMode=value;save();
+  if(value==='off'){message='';retry=false;return status('已关闭 · 选「仅开镜」开始试用')}
+  if(!window.isSecureContext||!window.DeviceMotionEvent)return connect();
+  const ticket=requestId;
+  if(!permitted&&typeof DeviceMotionEvent.requestPermission==='function'){
+   status('请允许浏览器访问运动传感器');
+   try{
+    // Must be invoked synchronously from this button's trusted click.
+    const result=await DeviceMotionEvent.requestPermission();
+    if(ticket!==requestId)return;
+    if(result!=='granted')return fail('未获授权，请允许此网站访问运动与方向');
+    permitted=true
+   }catch{if(ticket===requestId)fail('授权失败，请在系统浏览器中重试');return}
+  }
+  connect()
+ }
+ function open(){
+  if(mode()==='off')return status('已关闭 · 选「仅开镜」开始试用');
+  if(retry)return status(message,true);
+  connect()
+ }
+ function calibrate(){
+  if(retry)return select(mode());
+  if(!ready||!preview())return;
+  calibration={x:0,y:0,n:0,begin:null};status('请将手机静置约 1 秒')
+ }
+ function rotation(){
+  const a=screen.orientation?.angle??window.orientation??0;
+  return ((a+(isTurned()?90:0))%360+360)%360
+ }
+ function sample(e){
+  if(!listening||document.hidden||!touch)return;
+  const test=state!=='playing'&&preview();
+  if(!test&&state!=='playing')return stop();
+  const r=e.rotationRate;
+  // DeviceMotion rotationRate exposes angular velocity around device X and Y in degrees/s.
+  if(!r||!Number.isFinite(r.alpha)||!Number.isFinite(r.beta)||Math.abs(r.alpha)>1500||Math.abs(r.beta)>1500)return;
+  lastValid=performance.now();const now=e.timeStamp,dir=rotation();
+  if(!ready){ready=true;permitted=true;status('已连接 · 轻转手机测试方向')}
+  if(!last||now-last>125||angle!==dir||now<last){
+   reset();angle=dir;last=now;
+   if(calibration)calibration={x:0,y:0,n:0,begin:null};
+   return
+  }
+  if(now===last)return;
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  if(calibration){
+   const c=calibration;
+   if(Math.hypot(r.alpha,r.beta)>3||c.n>2&&Math.hypot(r.alpha-c.x/c.n,r.beta-c.y/c.n)>1.35){
+    calibration=null;status('检测到移动，请将手机放稳后再校准');return
+   }
+   c.begin??=now;c.x+=r.alpha;c.y+=r.beta;c.n++;
+   if(now-c.begin>=900&&c.n>=10){
+    biasX=c.x/c.n;biasY=c.y/c.n;calibration=null;reset();status('校准完成 · 轻转手机测试方向')
+   }
+   return
+  }
+  const isActive=test||(!game.action&&(mode()==='always'||ads));
+  if(!isActive){active=false;filteredX=filteredY=0;return}
+  if(!active){active=true;filteredX=filteredY=0;return}
+  const x=r.alpha-biasX,y=r.beta-biasY;
+  // Device X points up in landscape-primary on portrait-native phones.
+  const pitch=dir===90?-y:dir===270?y:dir===180?-x:x;
+  const yaw=dir===90?-x:dir===270?x:dir===180?y:-y;
+  const speed=Math.hypot(yaw,pitch);
+  const weight=1-Math.exp(-dt*(43+Math.min(100,speed*5)));
+  const dead=clamp((speed-.24)/.55,0,1);
+  filteredX+=(yaw*dead-filteredX)*weight;filteredY+=(pitch*dead-filteredY)*weight;
+  const zoom=test?(mode()==='ads'?1:0):game.aim;
+  const scope=[1,1.08,.61][pref.gun];
+  const hip=pref.gyroHip??defaults.gyroHip,scoped=(pref.gyroAds??defaults.gyroAds)*scope;
+  const gain=(mode()==='ads'?scoped:hip+(scoped-hip)*zoom)*.01*(!test&&fire?(pref.gyroFire??100)/100:1);
+  const dx=filteredX*gain*(pref.gyroFlipX?-1:1);
+  const dy=filteredY*gain*(pref.gyroVert??100)*.01*(pref.gyroFlipY?-1:1);
+  if(test){
+   if(now-lastDot>32){
+    lastDot=now;
+    $('gyroDot').style.transform='translate('+clamp(dx*.68,-16,16)+'px,'+clamp(-dy*.68,-16,16)+'px)'
+   }
+   return
+  }
+  const step=pi/180*dt;
+  game.yaw=wrap(game.yaw+dx*step);game.pitch=clamp(game.pitch+dy*step,-1.35,1.35);
+  if(dy<0)game.breath=Math.max(0,game.breath+dy*step)
+ }
+ function restore(){stop();biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
+ window.addEventListener('pagehide',stop);
+ window.addEventListener('pageshow',()=>{if(!retry)connect()});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(preview())open()});
+ return {defaults,stop,open,select,calibrate,restore,play(){if(retry&&mode()!=='off'&&touch)storageNotice('陀螺仪暂不可用，可在触控设置中重试');else connect()}}
+})();
+
 function phoneSettings(){
  const choice=(id,name,values,selected)=>'<div class="prefLine"><span>'+name+'</span><div class="keyChoices">'+values.map(([key,caption])=>'<button data-tune="'+id+'" data-val="'+key+'" aria-pressed="'+(key===selected)+'">'+caption+'</button>').join('')+'</div></div>';
  const slide=(key,label,value,min=10,max=100,step=1)=>'<label class="prefLine"><span>'+label+'</span><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" id="'+key+'" data-slider value="'+value+'"><b>'+value+'</b></label>';
@@ -242,22 +376,33 @@ function phoneSettings(){
  choice('leftShot','左手开火键',[[false,'隐藏'],[true,'显示']],pref.leftShot!==false);
  const speed=slide('mobileSens','转向灵敏度',pref.mobileSens??pref.sens)+slide('mobileAds','开镜灵敏度',pref.mobileAds??pref.adsSens??60,15,110)+slide('fireSens','开火灵敏度',pref.fireSens??95,40,140)+choice('steadyTurn','转向曲线',[[false,'滑动加速'],[true,'固定速度']],!!pref.steadyTurn);
  const view=slide('hudSize','按键大小',pref.hudSize??100,85,120,5)+slide('hudAlpha','按键不透明度',pref.hudAlpha??85,45,100,5)+slide('vol','音效音量',pref.muted?0:pref.vol,0,100)+'<button id="moveKeys">自定义按键位置　›</button>';
- const tabs=['操作方式','灵敏度','界面与声音'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','滑动加速方便快速转身，慢拖便于微调。开镜和开火灵敏度按比例叠加，100 表示保持原速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。'];
- show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
+ const motion='<div id="gyroPanel">'+
+  choice('gyroMode','启用方式',[['off','关闭'],['ads','仅开镜'],['always','始终开启']],pref.gyroMode??'off')+
+  '<div class="gyroReadout"><span class="gyroCross" aria-hidden="true"><i id="gyroDot"></i></span><span id="gyroState" role="status"></span><button id="gyroTest" disabled>静止校准</button></div></div>'+
+  slide('gyroHip','腰射灵敏度',pref.gyroHip??gyro.defaults.gyroHip,25,400,5)+
+  slide('gyroAds','开镜灵敏度',pref.gyroAds??gyro.defaults.gyroAds,25,400,5)+
+  slide('gyroFire','开火倍率 %',pref.gyroFire??100,40,200,5)+slide('gyroVert','垂直倍率 %',pref.gyroVert??100,40,200,5)+
+  choice('gyroFlipX','左右方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipX)+choice('gyroFlipY','上下方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipY);
+ const tabs=['操作方式','灵敏度','界面与声音','陀螺仪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','滑动加速方便快速转身，慢拖便于微调。开镜和开火灵敏度按比例叠加，100 表示保持原速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','建议先用仅开镜。手指转身，轻转手机跟枪，下压控枪。灵敏度 100 为 1 倍，狙击镜自动减速。'];
+ show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
  const menu=$('padMenu');let tab=0;
  function switchTab(i){
   tab=i;menu.querySelectorAll('[data-tab]').forEach((a,n)=>a.setAttribute('aria-pressed',String(i===n)));
-  menu.querySelectorAll('.prefSet').forEach((a,n)=>a.hidden=i!==n);$('panel').scrollTop=0
+  menu.querySelectorAll('.prefSet').forEach((a,n)=>a.hidden=i!==n);$('panel').scrollTop=0;
+  menu.classList.toggle('gyroPage',i===3);if(i===3)gyro.open();else gyro.stop()
  }
  menu.onclick=e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab!=null)return switchTab(+b.dataset.tab);
   if(b.id==='ok')return back();if(b.id==='moveKeys')return openLayout();
+  if(b.id==='gyroTest')return gyro.calibrate();
   if(b.id==='restoreTab'){
-   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}}][tab];
+   if(tab===3)gyro.restore();
+   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}},gyro.defaults][tab];
    Object.assign(pref,init);save();labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
   }
   if(!b.dataset.tune)return;
+  if(b.dataset.tune==='gyroMode')return gyro.select(b.dataset.val);
   const v=b.dataset.val;pref[b.dataset.tune]=v==='true'?true:v==='false'?false:v;
   for(const el of b.parentNode.children)el.setAttribute('aria-pressed',String(el===b));save();refreshControls();syncLayout()
  };

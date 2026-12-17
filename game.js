@@ -32,15 +32,16 @@ function decodeProfile(raw){
  const p={};
  for(const [k,lo,hi,def] of [
   ['gun',0,guns.length-1,0],['mode',0,modes.length-1,1],['vol',0,100,55],['sens',10,100,50],
-  ['adsSens',15,100],['mobileSens',10,100],['mobileAds',15,110],['fireSens',40,140],['hudSize',85,120],['hudAlpha',45,100]
+  ['adsSens',15,100],['mobileSens',10,100],['mobileAds',15,110],['fireSens',40,140],['hudSize',85,120],['hudAlpha',45,100],
+  ['gyroHip',25,400],['gyroAds',25,400],['gyroFire',40,200],['gyroVert',40,200]
  ]){
   const n=field(k,x=>Number.isInteger(x)&&x>=lo&&x<=hi,def);
   if(n!==undefined)p[k]=n
  }
- for(const k of ['muted','fixedPad','quickADS','noAssist','leftShot','lockRun','holdAim','steadyTurn']){
+ for(const k of ['muted','fixedPad','quickADS','noAssist','leftShot','lockRun','holdAim','steadyTurn','gyroFlipX','gyroFlipY']){
   const b=field(k,x=>typeof x==='boolean',k==='muted'?false:undefined);if(b!==undefined)p[k]=b
  }
- for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']]]){
+ for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']],['gyroMode',['off','ads','always']]]){
   const v=field(k,x=>choices.includes(x));if(v)p[k]=v
  }
  if(o.thumbLayout!==undefined){
@@ -116,10 +117,10 @@ function money(x){return '₡ '+x.toLocaleString('en-US')}
 function clock(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slice(-2)).join(':')}
 const btn=(id,s,c='primary')=>'<button class="'+c+'" id="'+id+'">'+s+'</button>', row=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>';
 function show(name,title,body,closable=true){$('panel').classList.remove('market');dialog=name;$('overlay').hidden=false;$('panel').innerHTML='<div class="between"><h2 id="dialogTitle">'+title+'</h2>'+(closable?btn('close',icon('close'),''):'')+'</div>'+body;if($('close')){$('close').ariaLabel='关闭';$('close').onclick=back}$('panel').scrollTop=0}
-function back(){if(dialog==='layout')return closeLayout(false);if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog=''}
+function back(){if(dialog==='settings')gyro.stop();if(dialog==='layout')return closeLayout(false);if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog=''}
 function lobby(){pullProgress();manualTurn=false;releaseLandscape();hideRelic();state='lobby';dialog='';$('overlay').hidden=$('play').hidden=true;$('lobby').hidden=false;resize();labels();if(document.pointerLockElement)document.exitPointerLock()}
 function armory(){gunRoom()}
-function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
+function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('陀螺仪','在触控设置开启，轻转手机微调，向下转动压枪')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
 function settings(){if(touch)return phoneSettings();pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];save();labels()};$('ok').onclick=back}
 $('help').onclick=guide;$('settings').onclick=settings;$('arms').onclick=$('equipped').onclick=armory;$('home').onclick=()=>{$('start').focus()};
 
@@ -227,7 +228,7 @@ await bootMeter.stage(72,'正在部署巡逻队');game.guards=[[1.6,12],[-16,9],
 secureArea(game);if(typeof deploySquad==="function")deploySquad(game);for(const e of game.guards){e.p.traverse(o=>o.castShadow=false);let shade=new T.Mesh(contactGeo,contactMat);shade.rotation.x=-pi/2;shade.position.set(e.x,.021,e.z);active.add(shade);e.shade=shade}
 renderer.shadowMap.needsUpdate=true;
 }
-function clearInput(){mouseTrigger=false;resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
+function clearInput(){gyro.stop();mouseTrigger=false;resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
 function lock(){if(touch||!$('view').requestPointerLock||document.pointerLockElement)return;try{let p=$('view').requestPointerLock();if(p?.catch)p.catch(()=>{})}catch{}}
 $('view').addEventListener('webglcontextlost',e=>{
  e.preventDefault();contextLost=true;
@@ -254,7 +255,7 @@ async function enterField(){
   render(0);await bootMeter.stage(96,'正在绘制首帧');resize();render(0);
   if(renderer.getContext().isContextLost())throw new Error('Lost WebGL context');
   bootMeter.set(100,'部署完毕','行动开始');await bootMeter.paint();
-  clearInput();last=performance.now();state='playing';bootMeter.hide();checkScreen();
+  clearInput();last=performance.now();state='playing';bootMeter.hide();checkScreen();gyro.play();
   if(document.hidden||contextLost)pause();
   tone(274,.3,.18,480);tone(628,.3,.12,628,.16)
  }catch(e){
@@ -266,7 +267,7 @@ $('start').onclick=start;
 function pause(){if(state!=='playing')return;state='paused';clearInput();if(document.pointerLockElement)document.exitPointerLock();pauseMenu()}
 function pauseMenu(){show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;if(contextLost){$('resume').disabled=true;$('resume').textContent='正在恢复画面…'}$('bag').onclick=showBag;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
 function resume(){continueAction()}
-function unpauseField(){if(contextLost)return pauseMenu();$('overlay').hidden=true;dialog='';clearInput();state='playing';resize();lock()}
+function unpauseField(){if(contextLost)return pauseMenu();$('overlay').hidden=true;dialog='';clearInput();state='playing';resize();lock();gyro.play()}
 $('pause').onclick=pause;
 function end(win,reason){
 if(state==='result')return;state='result';hideRelic();clearInput();if(document.pointerLockElement)document.exitPointerLock();let g=game;pullProgress();pref.runs++;if(win){bankLoot(g);pref.wins++;pref.total+=g.value;pref.best=Math.max(pref.best,g.value)}pref.history.unshift({win,k:g.kills,val:win?g.value:0,t:g.t,gun:g.gun.name});pref.history=pref.history.slice(0,6);save();

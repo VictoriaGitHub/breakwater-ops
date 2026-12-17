@@ -335,7 +335,43 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 #layoutLabel{justify-self:center;padding:5px 10px;font-size:13px;text-shadow:0 1px 3px black;color:#fff}
 @media(max-width:710px){#layoutBar button{padding:5px 8px;font-size:12px}}
 @media(max-width:640px) and (orientation:portrait){.mobileMode #overlay #panel:has(#padMenu){height:auto;max-height:89dvh}}
-</style><meta name="bw-version" content="12.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style></head><body><div id="loading" role="status" aria-live="polite">
+</style><meta name="bw-version" content="13.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style><style>#padMenu #gyroPanel{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3.8vw,35px);align-items:center}
+#padMenu .gyroReadout{display:flex;align-items:center;gap:10px;color:#adc5d1;font-size:12px;line-height:1.35;min-height:44px}
+#gyroState{flex:1}
+#gyroTest{color:#ffdb67;border:1px solid #efce633f;background:#efce6314;border-radius:5px;padding:8px 11px;font-size:13px;white-space:nowrap}
+#gyroTest:disabled{opacity:.48}
+.gyroCross{width:39px;height:39px;flex-shrink:0;display:grid;place-items:center;border:1px solid #597284;border-radius:50%;background:linear-gradient(90deg,transparent 48%,#74949c66 48% 52%,transparent 52%),linear-gradient(0deg,transparent 48%,#74949c66 48% 52%,transparent 52%),#07141e}
+#gyroDot{width:6px;height:6px;background:#809aa8;border-radius:50%}
+.connected #gyroDot{background:#54efd0;box-shadow:0 0 5px #43e1c0}
+#gyroPanel.connected .gyroReadout{color:#83f5db}
+@media(max-width:740px){#padMenu #gyroPanel{grid-template-columns:1fr;gap:0}#padMenu .prefTabs{gap:10px;justify-content:space-between}#padMenu .prefTabs button{font-size:13px;white-space:nowrap;padding-inline:1px}#gyroPanel .keyChoices button{padding-inline:8px}}
+@media(max-height:365px) and (min-width:741px){#padMenu .prefSet:has(#gyroPanel) .prefLine{min-height:35px;padding:1px 0}#padMenu .prefSet:has(#gyroPanel) p{margin:4px 0 6px}}
+@media(max-width:360px){#padMenu .prefTabs{gap:5px}#padMenu .prefTabs button{font-size:12px}#gyroPanel .keyChoices button{padding-inline:4px}}
+@media(orientation:landscape){
+ .mobileMode #overlay #panel:has(.gyroPage){height:min(384px,calc(var(--stage-h) - var(--in-top) - var(--in-bottom) - 14px));padding-block:10px}
+ .mobileMode #panel:has(.gyroPage) .between{margin-bottom:4px}
+ #padMenu.gyroPage{min-height:0}
+ #padMenu.gyroPage .prefSet{overflow-y:auto;touch-action:pan-y;overscroll-behavior:contain}
+ #padMenu.gyroPage .prefTabs{margin-bottom:4px}
+ #padMenu.gyroPage .prefGrid,#padMenu.gyroPage #gyroPanel{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(12px,3vw,26px)}
+ #padMenu.gyroPage .prefLine{min-height:37px;padding:2px 0}
+ #padMenu.gyroPage .prefSet p{margin:3px 0 6px}
+ #padMenu.gyroPage .prefEnd{padding-top:3px}
+ #padMenu.gyroPage .prefEnd button{padding-block:7px}
+}
+@media(orientation:landscape) and (max-width:740px){
+ #padMenu.gyroPage .prefLine{font-size:12px;gap:3px}
+ #padMenu.gyroPage .keyChoices button{font-size:12px;padding:6px 5px;min-width:34px}
+ #padMenu.gyroPage .gyroReadout{gap:6px;font-size:11px}
+ #padMenu.gyroPage #gyroTest{padding-inline:5px}
+ #padMenu.gyroPage label input{min-width:36px}
+}
+@media(orientation:landscape) and (max-height:355px){
+ #padMenu.gyroPage .prefSet p{display:none}
+ #padMenu.gyroPage .prefLine{min-height:33px;padding:0}
+ #padMenu.gyroPage .prefTabs button{padding-block:3px 5px}
+}
+</style></head><body><div id="loading" role="status" aria-live="polite">
  <div class="loadRadar" aria-hidden="true"><i></i><b></b></div>
  <div class="loadBody">
  <div class="loadBrand"><svg viewBox="0 0 53 45" fill="currentColor"><path d="M0 2h49L38 13H12zm9 14h26L24 27h-5zm17 14L52 5v14L26 44 15 33h10z"/></svg> BREAKWATER <i></i> <span id="loadSector">行动准备</span></div>
@@ -392,7 +428,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=12.0.1","name":"战斗系统","size":46312,"image":false,"model":0},{"url":"market.js?v=12.0.1","name":"仓库与交易所","size":17597,"image":false,"model":0},{"url":"models.js?v=12.0.1","name":"场景模型","size":43727,"image":false,"model":0},{"url":"control.js?v=12.0.1","name":"守卫与移动","size":18716,"image":false,"model":0},{"url":"landscape.js?v=12.0.1","name":"触屏界面","size":31417,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=13.0.1","name":"战斗系统","size":46607,"image":false,"model":0},{"url":"market.js?v=13.0.1","name":"仓库与交易所","size":17597,"image":false,"model":0},{"url":"models.js?v=13.0.1","name":"场景模型","size":43727,"image":false,"model":0},{"url":"control.js?v=13.0.1","name":"守卫与移动","size":18716,"image":false,"model":0},{"url":"landscape.js?v=13.0.1","name":"触屏界面","size":39137,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){

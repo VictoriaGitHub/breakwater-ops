@@ -5,10 +5,110 @@ function icon(n){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
 document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon)));
 const guns=[{name:'AR-416',type:'突击步枪',size:30,delay:.105,dmg:36,load:1.55,kick:.014,zoom:48},{name:'VX-9',type:'冲锋枪',size:40,delay:.07,dmg:25,load:1.25,kick:.012,zoom:54},{name:'SR-25',type:'精确射手步枪',size:12,delay:.35,dmg:85,load:1.95,kick:.043,zoom:26}];
 function rifle(i){return '<svg viewBox="0 0 180 53" fill="currentColor"><path d="M2 16h38l5-4h40l3 2h'+[49,28,57][i]+'v10H88l-5 3 6 18-11 3-7-18H58l-6 14-9-2 5-15H37l-2-4h-8L4 34H2zM47 10h30v3H47zm10-7h13l3 7H55zM113 13v-3h3v3z"/><path d="M110 17h'+[47,24,62][i]+'v4h-60zM'+[154,132,166][i]+' 15h13v8h-13z"/><path stroke="#1a2a35" stroke-width="2" d="M87 19h21m-54 4h12m-26-7v8"/></svg>'}
-const modes=['新兵','标准','极限'],read=()=>{try{return JSON.parse(localStorage.getItem('bw.v1'))||{}}catch{return {}}};
-let pref=Object.assign({gun:0,mode:1,vol:55,sens:50,muted:false,history:[],runs:0,wins:0,total:0,best:0},read()),state='lobby',dialog='',audio,master,noise,screenW,screenH,game,renderer,world,camera,hand,weapon,flash,light,keys={},fire=false,ads=false,drag=null,joy=[0,0],touch=matchMedia('(pointer:coarse)').matches,locking=false;
-function save(){try{localStorage.setItem('bw.v1',JSON.stringify(pref))}catch{}}
-function labels(){if(pref.stash&&typeof syncCash==="function")queueMicrotask(syncCash);$('mode').innerHTML=icon('bars')+modes[pref.mode]+icon('down');$('equipped').innerHTML='<span><small>当前配装</small><b>'+guns[pref.gun].name+'</b></span>'+rifle(pref.gun);$('sound').innerHTML=icon(pref.muted||!pref.vol?'mute':'sound');$('sound').title=pref.muted?'开启声音':'关闭声音';if(master)master.gain.value=pref.muted?0:pref.vol/100;save()}
+const modes=['新兵','标准','极限'];
+const saveKey='bw.v1', progressKeys=['runs','wins','total','best','history','stash','funds','owned','worn','album','vaults','pity','jobs'];
+let diskRaw, diskProfile, localSnapshot, warningTimer, needsRepair=false;
+function storageNotice(message){
+ let el=$('saveNotice');
+ if(!el){el=document.createElement('div');el.id='saveNotice';el.setAttribute('role','status');document.body.appendChild(el)}
+ el.textContent=message;el.hidden=false;clearTimeout(warningTimer);
+ warningTimer=setTimeout(()=>{el.hidden=true},8500)
+}
+function readRaw(){
+ try{return localStorage.getItem(saveKey)}
+ catch{storageNotice('无法访问本机存档，本页关闭后进度可能丢失');return diskRaw??null}
+}
+function decodeProfile(raw){
+ let o,bad=false;
+ try{o=raw===null?{}:JSON.parse(raw)}catch{bad=true}
+ if(!o||typeof o!=='object'||Array.isArray(o)){bad=true;o={}}
+ const uint=x=>Number.isSafeInteger(x)&&x>=0;
+ const field=(k,valid,fallback)=>{
+  if(o[k]===undefined)return fallback;
+  if(valid(o[k]))return o[k];
+  bad=true;return fallback
+ };
+ if(o.stash!==undefined&&o.funds===undefined)bad=true;
+ const p={};
+ for(const [k,lo,hi,def] of [
+  ['gun',0,guns.length-1,0],['mode',0,modes.length-1,1],['vol',0,100,55],['sens',10,100,50],
+  ['adsSens',15,100],['mobileSens',10,100],['mobileAds',15,110],['fireSens',40,140],['hudSize',85,120],['hudAlpha',45,100]
+ ]){
+  const n=field(k,x=>Number.isInteger(x)&&x>=lo&&x<=hi,def);
+  if(n!==undefined)p[k]=n
+ }
+ for(const k of ['muted','fixedPad','quickADS','noAssist','leftShot','lockRun','holdAim','steadyTurn']){
+  const b=field(k,x=>typeof x==='boolean',k==='muted'?false:undefined);if(b!==undefined)p[k]=b
+ }
+ for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']]]){
+  const v=field(k,x=>choices.includes(x));if(v)p[k]=v
+ }
+ if(o.thumbLayout!==undefined){
+  const layout=field('thumbLayout',x=>x&&typeof x==='object'&&!Array.isArray(x),{});
+  p.thumbLayout={};
+  for(const k of ['pad','left','fire','aim','med','duck','jump','reload','use']){
+   const pair=layout[k];if(pair===undefined)continue;
+   if(Array.isArray(pair)&&pair.length===2&&pair.every(x=>Number.isFinite(x)&&x>=0&&x<=1))p.thumbLayout[k]=pair;
+   else bad=true
+  }
+ }
+ for(const k of ['runs','wins','total','best','vaults','jobs'])p[k]=field(k,uint,0);
+ p.funds=field('funds',uint,45000+(Number.isSafeInteger(p.total+45000)?p.total:0));
+ p.pity=field('pity',x=>uint(x)&&x<=2,0);
+ const list=k=>field(k,Array.isArray,[]);
+ const filtered=(k,valid)=>list(k).filter(x=>{if(valid(x))return true;bad=true;return false});
+ p.history=filtered('history',h=>h&&guns.some(g=>g.name===h.gun)&&typeof h.win==='boolean'&&uint(h.k)&&uint(h.val)&&Number.isFinite(h.t)&&h.t>=0).slice(0,6).map(({win,k,val,t,gun})=>({win,k,val,t,gun}));
+ p.stash=filtered('stash',s=>s&&uint(s.id)&&s.id<10&&uint(s.val)&&s.val>0).map(({id,val})=>({id,val}));
+ const slotsById=[0,0,1,1,2,2,0,1,2];
+ p.owned=[...new Set(filtered('owned',i=>uint(i)&&i<slotsById.length))];
+ const worn=list('worn'),album=list('album');
+ p.worn=[0,1,2].map(slot=>{
+  const id=worn[slot];if(id==null)return null;
+  if(p.owned.includes(id)&&slotsById[id]===slot)return id;
+  bad=true;return null
+ });
+ p.album=[0,1,2,3].map(i=>{if(uint(album[i]))return album[i];if(album[i]!==undefined)bad=true;return 0});
+ if(bad){
+  try{localStorage.setItem(saveKey+'.recovery',raw);storageNotice('存档异常，已备份原档并保留有效数据')}
+  catch{storageNotice('存档异常，原档备份失败，请检查浏览器存储空间')}
+ }
+ needsRepair=bad;return p
+}
+function read(){
+ diskRaw=readRaw();diskProfile=decodeProfile(diskRaw);
+ localSnapshot=JSON.stringify(diskProfile);return JSON.parse(localSnapshot)
+}
+// Preferences are local to a running round. Import only newer inventory and results.
+function pullProgress(){
+ const raw=readRaw();if(raw===diskRaw)return false;
+ const fresh=decodeProfile(raw);
+ const changed=progressKeys.some(k=>JSON.stringify(fresh[k])!==JSON.stringify(diskProfile[k]));
+ diskRaw=raw;diskProfile=fresh;
+ if(changed){
+  const base=JSON.parse(localSnapshot);
+  for(const k of progressKeys){base[k]=fresh[k];pref[k]=JSON.parse(JSON.stringify(fresh[k]))}
+  localSnapshot=JSON.stringify(base);
+  if(typeof syncCash==='function')syncCash()
+ }
+ return changed
+}
+function save(){
+ pullProgress();
+ const now=JSON.stringify(pref);
+ if(now===localSnapshot&&!needsRepair&&diskRaw!==null)return;
+ const prior=JSON.parse(localSnapshot),next={...diskProfile};
+ for(const k of new Set([...Object.keys(prior),...Object.keys(pref)])){
+  if(JSON.stringify(prior[k])!==JSON.stringify(pref[k]))next[k]=pref[k]
+ }
+ try{
+  const raw=JSON.stringify(next);localStorage.setItem(saveKey,raw);
+  diskRaw=raw;diskProfile=JSON.parse(raw);localSnapshot=now;needsRepair=false
+ }catch{storageNotice('无法保存进度，请检查浏览器存储空间。本页关闭后更改可能丢失')}
+}
+window.addEventListener('storage',e=>{if((e.key===saveKey||e.key===null)&&state==='lobby'&&!dialog)pullProgress()});
+
+let contextLost=false,mouseTrigger=false,pref=read(),state='lobby',dialog='',audio,master,noise,screenW,screenH,game,renderer,world,camera,hand,weapon,flash,light,keys={},fire=false,ads=false,drag=null,joy=[0,0],touch=matchMedia('(pointer:coarse)').matches,locking=false;
+function labels(){if(pref.stash&&typeof syncCash==="function")queueMicrotask(syncCash);$('mode').innerHTML=icon('bars')+modes[pref.mode]+icon('down');$('equipped').innerHTML='<span><small>当前配装</small><b>'+guns[pref.gun].name+'</b></span>'+rifle(pref.gun);$('sound').innerHTML=icon(pref.muted||!pref.vol?'mute':'sound');$('sound').title=pref.muted?'开启声音':'关闭声音';if(master)master.gain.value=pref.muted?0:pref.vol/100}
 function unlock(){try{if(!audio){audio=new AudioContext();master=audio.createGain();master.connect(audio.destination);noise=audio.createBuffer(1,audio.sampleRate*.5,audio.sampleRate);let arr=noise.getChannelData(0);for(let i=0;i<arr.length;i++)arr[i]=rand()*2-1;labels()}if(audio.state==='suspended')audio.resume()}catch{}}
 function tone(freq,dur,amp=.16,end=freq,delay=0,n=false){if(!audio||pref.muted)return;let t=audio.currentTime+delay,o=n?audio.createBufferSource():audio.createOscillator(),g=audio.createGain();if(n){o.buffer=noise;let f=audio.createBiquadFilter();f.frequency.value=freq;o.connect(f);f.connect(g)}else{o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(end,t+dur);o.connect(g)}g.gain.setValueAtTime(amp,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);g.connect(master);o.start(t);o.stop(t+dur)}
 function bang(own){tone(own?155:96,.27,own?.54:.23,35);tone(own?5400:1900,.26,own?.66:.26,0,0,true);tone(600,.42,.21,0,.045,true)}
@@ -17,14 +117,14 @@ function clock(t){return [Math.floor(t/60),Math.floor(t%60)].map(x=>('0'+x).slic
 const btn=(id,s,c='primary')=>'<button class="'+c+'" id="'+id+'">'+s+'</button>', row=(a,b)=>'<div class="row"><span>'+a+'</span><b>'+b+'</b></div>';
 function show(name,title,body,closable=true){$('panel').classList.remove('market');dialog=name;$('overlay').hidden=false;$('panel').innerHTML='<div class="between"><h2 id="dialogTitle">'+title+'</h2>'+(closable?btn('close',icon('close'),''):'')+'</div>'+body;if($('close')){$('close').ariaLabel='关闭';$('close').onclick=back}$('panel').scrollTop=0}
 function back(){if(dialog==='layout')return closeLayout(false);if(dialog==='result')return lobby();if(state==='paused'){if(dialog==='pause')resume();else pauseMenu();return}$('overlay').hidden=true;dialog=''}
-function lobby(){manualTurn=false;releaseLandscape();hideRelic();state='lobby';dialog='';$('overlay').hidden=$('play').hidden=true;$('lobby').hidden=false;resize();labels();if(document.pointerLockElement)document.exitPointerLock()}
+function lobby(){pullProgress();manualTurn=false;releaseLandscape();hideRelic();state='lobby';dialog='';$('overlay').hidden=$('play').hidden=true;$('lobby').hidden=false;resize();labels();if(document.pointerLockElement)document.exitPointerLock()}
 function armory(){gunRoom()}
 function guide(){show('guide','操作指南','<p>靠近黄色物资箱，搜索至少一件物资。跟随绿色菱形到达撤离区，留在圈内 4 秒。阵亡或超时会失去本局物资，已购买装备保留。击败港督获取钥匙，在红色菱形处开启密库。</p>'+(touch?row('移动 / 冲刺',pref.fixedPad?'左摇杆轻推慢走，向前推满冲刺':'左下滑动，向前推满冲刺')+row('视角 / 开火','右侧滑动，按住右开火可跟枪')+row('瞄准',aimMode()==='mix'?'轻点切换，长按松手收镜':aimMode()==='hold'?'按住开镜，松手退出':'点按开镜，再点关闭')+row('右手开火',pref.quickADS?'按住开镜射击，轻点快速开火':'按住连射，拖动开火键跟枪')+row('触控布局','设置里可显示左开火键、调整灵敏度')+row('跳跃 / 蹲伏','点按跳跃 / 切换蹲下和站立')+row('地图 / 背包','点小地图 / 右上角背包'): [['移动 / 冲刺','W A S D　/　Shift'],['跳跃 / 切换蹲伏','空格　/　C'],['取消当前操作','F　或　按下开火'],['瞄准 / 射击','按住右键　/　左键'],['搜索 / 换弹 / 治疗','E　/　R　/　Q'],['地图 / 背包 / 暂停','M　/　B　/　Esc'],['切换全屏','Alt + Enter'],['备用转向','方向键或拖动鼠标']].map(q=>row(...q)).join(''))+btn('ok','明白了'));$('ok').onclick=back}
-function settings(){if(touch)return phoneSettings();pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];labels()};$('ok').onclick=back}
+function settings(){if(touch)return phoneSettings();pref.adsSens??=60;show('settings','设置','<label>视角灵敏度 <input id="sens" type="range" min="10" max="100" value="'+pref.sens+'"><b id="sv">'+pref.sens+'</b></label><label>开镜灵敏度 <input id="adsSens" type="range" min="15" max="100" value="'+pref.adsSens+'"><b id="av">'+pref.adsSens+'</b></label><label>音效音量 <input id="vol" type="range" min="0" max="100" value="'+(pref.muted?0:pref.vol)+'"><b id="vv">'+(pref.muted?0:pref.vol)+'</b></label>'+btn('ok','完成'));for(let i of ['vol','sens','adsSens'])$(i).oninput=()=>{pref[i]=+$(i).value;if(i==='vol')pref.muted=false;$(i[0]+'v').textContent=pref[i];save();labels()};$('ok').onclick=back}
 $('help').onclick=guide;$('settings').onclick=settings;$('arms').onclick=$('equipped').onclick=armory;$('home').onclick=()=>{$('start').focus()};
 
-$('sound').onclick=()=>{pref.muted=!pref.muted;if(!pref.vol){pref.vol=55;pref.muted=false}labels()};
-$('mode').onclick=()=>{show('mode','行动难度',modes.map((m,i)=>'<button class="choice '+(pref.mode===i?'active':'')+'" data-mode="'+i+'"><span><b>'+m+'</b><small>'+['守卫较少，适合熟悉港区','常规巡逻，火力适中','精锐守卫，伤害更高'][i]+'</small></span>收益 ×'+[.8,1,1.8][i]+'</button>').join(''));document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=+b.dataset.mode;labels();back()})};
+$('sound').onclick=()=>{pref.muted=!pref.muted;if(!pref.vol){pref.vol=55;pref.muted=false}save();labels()};
+$('mode').onclick=()=>{show('mode','行动难度',modes.map((m,i)=>'<button class="choice '+(pref.mode===i?'active':'')+'" data-mode="'+i+'"><span><b>'+m+'</b><small>'+['守卫较少，适合熟悉港区','常规巡逻，火力适中','精锐守卫，伤害更高'][i]+'</small></span>收益 ×'+[.8,1,1.8][i]+'</button>').join(''));document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{pref.mode=+b.dataset.mode;save();labels();back()})};
 $('records').onclick=()=>show('history','行动记录',row('成功撤离 / 总出击',pref.wins+' / '+pref.runs)+row('累计带出',money(pref.total))+row('单次最高',money(pref.best))+'<p style="margin-top:24px">最近行动 · 本机记录</p>'+(pref.history.length?pref.history.map(r=>row(r.gun+' · '+r.k+' 击败 · '+clock(r.t),r.win?money(r.val):'撤离失败')).join(''):'<p>暂无记录，完成一次行动后在这里查看战绩。</p>'));
 $('overlay').onclick=e=>{if(e.target===$('overlay')&&dialog!=='result')back()};
 document.addEventListener('click',e=>{if(e.target.closest('button')){unlock();tone(840,.075,.08,490)}},true);
@@ -45,7 +145,7 @@ function paint(w,h,draw){let c=document.createElement('canvas');c.width=w;c.heig
 function speck(c,w,h,n){let data=c.getImageData(0,0,w,h),px=data.data;for(let i=0;i<n;i++){let off=4*Math.floor(rand()*(w*h-1)),a=rand()*50-25;for(let j=0;j<3;j++){px[off+j]+=a;px[off+j+4]+=a*.72}}c.putImageData(data,0,0)}
 function skin(tex){return new T.MeshStandardMaterial({map:tex,roughness:.82})}
 function batch(parent){harborBatch(parent)}
-let yard,wallList,skins={},asphalt,sky,mark,silver=0x9aa6aa,coal=0x18232c,dark=0x2f414d,yel=0xf0ae25,steel=0x586977;
+let yard,wallList,skins={},asphalt,mark,coal=0x18232c,dark=0x2f414d,yel=0xf0ae25,steel=0x586977;
 function block(x,z,w,d,h,c,visible=true){wallList.push({x,z,w:w*.5,d:d*.5,h});if(visible)box(yard,c,x,h*.5,z,w,h,d)}
 function container(x,z,rot,color,levels=1){
 block(x,z,rot?3.1:8,rot?8:3.1,levels*3,0,false);
@@ -89,8 +189,8 @@ dockDetails();dockFleet();quaySurface();batch(yard);
 
 
 const contactGeo=new T.CircleGeometry(.46,16),contactMat=new T.MeshBasicMaterial({color:0x07131e,transparent:true,opacity:.36,depthWrite:false});
-let handScene,active,exitPoint={x:23,z:-31},smoke,ring,shotFx=[];
-const lit=c=>new T.MeshBasicMaterial({color:c}),amber=lit(0xffcc2d),mint=lit(0x40ffd1),hot=lit(0xff722c),dot=lit(0xff2211);
+let handScene,active,exitPoint={x:23,z:-31},smoke,ring;
+const lit=c=>new T.MeshBasicMaterial({color:c}),amber=lit(0xffcc2d),mint=lit(0x40ffd1),hot=lit(0xff722c);
 function buildWeapon(){equipModel()}
 function guard(...a){return rangerFigure(...a)}
 function crate(...a){return hardcase(...a)}
@@ -110,9 +210,23 @@ await bootMeter.stage(72,'正在部署巡逻队');game.guards=[[1.6,12],[-16,9],
 secureArea(game);if(typeof deploySquad==="function")deploySquad(game);for(const e of game.guards){e.p.traverse(o=>o.castShadow=false);let shade=new T.Mesh(contactGeo,contactMat);shade.rotation.x=-pi/2;shade.position.set(e.x,.021,e.z);active.add(shade);e.shade=shade}
 renderer.shadowMap.needsUpdate=true;
 }
-function clearInput(){resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
+function clearInput(){mouseTrigger=false;resetThumbs();fire=ads=false;if(game){game.shotQueued=0;game.vx=game.vz=0}keys={};joy=[0,0];drag=null;$('nub').style.transform=''}
 function lock(){if(touch||!$('view').requestPointerLock||document.pointerLockElement)return;try{let p=$('view').requestPointerLock();if(p?.catch)p.catch(()=>{})}catch{}}
-function start(){if(!$('loading').hidden||$('start').disabled||!['lobby','result'].includes(state))return;launchAction()}
+$('view').addEventListener('webglcontextlost',e=>{
+ e.preventDefault();contextLost=true;
+ if(state==='playing')pause();
+ if(dialog==='pause')pauseMenu();
+ storageNotice('图形连接中断，正在等待恢复')
+});
+$('view').addEventListener('webglcontextrestored',()=>{
+ requestAnimationFrame(()=>{
+  if(!renderer||renderer.getContext().isContextLost())return;
+  contextLost=false;renderer.shadowMap.needsUpdate=true;
+  if(state==='paused'){resize();render(0);if(dialog==='pause')pauseMenu()}
+  storageNotice('画面已恢复')
+ })
+});
+function start(){if(contextLost)return storageNotice('图形连接尚未恢复，请稍候');if(!$('loading').hidden||$('start').disabled||!['lobby','result'].includes(state))return;launchAction()}
 async function enterField(){
  if(state==='loading')return;
  hideRelic();unlock();clearInput();state='loading';bootMeter.begin(true);
@@ -133,12 +247,12 @@ async function enterField(){
 }
 $('start').onclick=start;
 function pause(){if(state!=='playing')return;state='paused';clearInput();if(document.pointerLockElement)document.exitPointerLock();pauseMenu()}
-function pauseMenu(){show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;$('bag').onclick=showBag;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
+function pauseMenu(){show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;if(contextLost){$('resume').disabled=true;$('resume').textContent='正在恢复画面…'}$('bag').onclick=showBag;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
 function resume(){continueAction()}
-function unpauseField(){$('overlay').hidden=true;dialog='';clearInput();state='playing';resize();lock()}
+function unpauseField(){if(contextLost)return pauseMenu();$('overlay').hidden=true;dialog='';clearInput();state='playing';resize();lock()}
 $('pause').onclick=pause;
 function end(win,reason){
-if(state==='result')return;state='result';hideRelic();clearInput();if(document.pointerLockElement)document.exitPointerLock();let g=game;pref.runs++;if(win){bankLoot(g);pref.wins++;pref.total+=g.value;pref.best=Math.max(pref.best,g.value)}pref.history.unshift({win,k:g.kills,val:win?g.value:0,t:g.t,gun:g.gun.name});pref.history=pref.history.slice(0,6);save();
+if(state==='result')return;state='result';hideRelic();clearInput();if(document.pointerLockElement)document.exitPointerLock();let g=game;pullProgress();pref.runs++;if(win){bankLoot(g);pref.wins++;pref.total+=g.value;pref.best=Math.max(pref.best,g.value)}pref.history.unshift({win,k:g.kills,val:win?g.value:0,t:g.t,gun:g.gun.name});pref.history=pref.history.slice(0,6);save();
 for(let i=0;i<3;i++)tone((win?[330,440,660]:[220,165,110])[i],.57,.19,undefined,i*.145);
 show('result',win?'撤离成功':'撤离失败','<p>'+(win?'已安全离开雾港，物资已入库。':reason+'，未带出本局物资。')+'</p>'+row('行动用时',clock(g.t))+row('击败守卫',g.kills)+row('搜获物资',g.loot.length+' 件')+pocket(g.loot)+(g.bonus?row('悬赏奖励已到账','+'+money(g.bonus)):'')+'<div class="between stat yellow">带出价值<strong>'+money(win?g.value:0)+'</strong></div>'+(win?btn('storage','查看仓库'):'')+btn('again','再次行动',win?'alt':'primary')+btn('out','返回大厅','alt'),false);if($('storage'))$('storage').onclick=()=>{lobby();market('stash')};$('again').onclick=start;$('out').onclick=lobby}
 
@@ -154,7 +268,7 @@ function act(kind){let g=game;if(state!=='playing'||g.action)return;let sec,what
 if(kind==='use'){c=near();if(!c)return msg('靠近黄色物资箱再搜索');if(c.vault&&!g.key)return msg('密库已上锁，击败港督获取钥匙','#ff846e');sec=(c.vault?2.6:1.15)*(g.treasure?.55:1);what=c.vault?'密库解锁中':'正在搜索'}
 if(kind==='reload'){if(g.ammo===g.gun.size)return msg('弹匣已满');if(!g.reserve)return msg('备弹不足，请搜索物资箱');sec=g.gun.load;what='更换弹匣';tone(1700,.16,.27,0,0,true)}
 if(kind==='med'){if(g.hp>=100)return msg('生命值已满');if(!g.med)return msg('医疗包不足');sec=g.medic?1.075:2.15;what='正在治疗'}
-if(sec){if(touch){setSprint(false);g.quickWait=false;fire=kind==='reload'&&shooters.size>0}else fire=false;g.shotQueued=0;g.action={kind,c,what,sec,t:0}}}
+if(sec){if(touch){setSprint(false);g.quickWait=false;fire=kind==='reload'&&shooters.size>0}else fire=kind==='reload'&&mouseTrigger;g.shotQueued=0;g.action={kind,c,what,sec,t:0}}}
 function finishAct(a){let g=game;g.action=null;if(a.kind==='use'){let c=a.c;c.open=true;c.lid.rotation.x=-1.43;
 if(c.vault)g.key=false;grab(g,c)}
 else if(a.kind==='reload'){let n=Math.min(g.reserve,g.gun.size-g.ammo);g.reserve-=n;g.ammo+=n;tone(2600,.17,.22,0,0,true)}
@@ -164,7 +278,10 @@ function shoot(){let g=game;if(g.cd>0||g.action||state!=='playing')return;if(!g.
 g.ammo--;g.shotQueued=0;g.soundT=.62;g.noisePulse={x:g.x,z:g.z,at:g.t};g.cd=g.gun.delay+(touch?(g.t-g.lastShotTime<g.gun.delay+.026?Math.max(-.021,g.cd):0):(g.cd>-.02?g.cd:0));bang(true);g.muzzle=.058;flash.rotation.z=rand()*6;
 let spread=((1-g.aim)*(.006+g.walk*.011)+.001)*(g.crouched?.65:1)+(g.standing?0:.024),ang=g.yaw+(rand()-.5)*spread,el=g.pitch+(rand()-.5)*spread,dx=Math.sin(ang),dz=-Math.cos(ang),dy=Math.tan(el),y=eyeY(g),reach=wallRay(g.x,y,g.z,dx,dy,dz,100),target,head=false;
 if(dy<0)reach=Math.min(reach,-y/dy);
-for(let e of g.guards){if(e.hp<=0)continue;let x=e.x-g.x,z=e.z-g.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx),h=(y+d*dy)/(e.boss?1.07:1)+.36*(e.stance||0);if(d<0||d>=reach||side>(h>1.51?.235:.394)+(touch?.025:.004)*d||h<.36*(e.stance||0)||h>1.94)continue;reach=d;target=e;head=h>1.52}
+for(let e of g.guards){if(e.hp<=0)continue;let x=e.x-g.x,z=e.z-g.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx),h=(y+d*dy)/(e.boss?1.07:1)+.36*(e.stance||0);if(d<=0||d>=reach||side>(h>1.51?.235:.394)+(touch?.025:.004)*d||h<.36*(e.stance||0)||h>1.94)continue;
+// A widened hit area may extend past the edge of cover. Verify the body sightline too.
+if(side>(h>1.51?.235:.394)&&wallRay(g.x,y,g.z,x/d,dy,z/d,d)<d-.001)continue;
+reach=d;target=e;head=h>1.52}
 if(target){let e=target;e.lastHit=Math.round(g.gun.dmg*(head?2.5:1));e.hp-=e.lastHit;e.hit=.22;e.alert=6;e.wasHit=true;g.hit=.14;g.critical=head;g.lethal=e.hp<=0;tone(1500,.09,.13,490,.04);
 if(e.hp<=0){guardDown(g,e);g.kills++;g.killT=1.5;g.killText=head?'爆头击败':'击败守卫';tone(440,.17,.22,130,.1);e.f.visible=false}}
 if(reach<96){let m=box(active,target?hot:amber,g.x+dx*reach,y+dy*reach,g.z+dz*reach,.085,.1,.078);g.tracers.push({m,t:.095})}
@@ -219,8 +336,8 @@ if(small&&w>480)txt(money(g.value),mx,top+62,13);if(!small){txt('背包  '+g.loo
 if(w>=(touch?800:700)){let deg=(g.yaw*180/pi%360+360)%360;for(let i=-5;i<=5;i++){let n=Math.round(deg/15)*15+i*15,u=x+(n-deg)*2.46;let a=(n+360)%360;line(u,15,u,a%45?20:25,'#fff9',1);if(a%45===0)txt(['北','东北','东','东南','南','西南','西','西北'][a/45],u,36,13,white,'center')}rect(x-2,10,4,11,gold)}
 function screen(o,hh){let v=V(o.x,hh,o.z).project(camera);return [x+v.x*x,y-v.y*y,v.z>0&&v.z<1]}
 for(let e of g.guards){if(e.hp<=0||e.alert<=0||!canSeePlayer(e,g))continue;let [u,v,ok]=screen(e,2.12-.36*(e.stance||0));if(!ok)continue;let s=clamp(680/dist(g,e),28,63);rect(u-s/2,v,s,4,'#08141a88');rect(u-s/2,v,s*e.hp/e.base,4,e.hit>0?white:red);if(e.boss)txt('港督',u,v-29,15,'#ff9c72','center');else if(e.reloadT>0&&dist(e,g)<16)txt('换弹',u,v-23,12,white,'center');if(e.hit>0)txt('−'+e.lastHit,u,v-14,14,white,'center')}
-let boxes=g.crates.filter(q=>!q.open).sort((a,b)=>dist(a,g)-dist(b,g));
-for(let b of boxes){let d=dist(b,g);if(d>21||d<1.25||!clear(g,b,1.01))continue;let [u,v,ok]=screen(b,1.16);if(ok&&!b.vault){diamond(u,v,gold,6);txt(Math.ceil(d)+' m',u,v-21,13,gold,'center')}}
+let boxes=g.crates.filter(q=>!q.open&&!q.vault).sort((a,b)=>dist(a,g)-dist(b,g));
+for(let b of boxes){let d=dist(b,g);if(d>21||d<1.25||!clear(g,b,1.01))continue;let [u,v,ok]=screen(b,1.16);if(ok){diamond(u,v,gold,6);txt(Math.ceil(d)+' m',u,v-21,13,gold,'center')}}
 function guideTo(b,name,col){let a=wrap(bearing(g,b)-g.yaw),d=Math.ceil(dist(g,b));if(d<=3)return;let [u,v,ok]=screen(b,3.5);
 let edge=!ok||u<65||u>w-65;if(edge){u=a<0?55:w-55;v=y;txt(a<0?'◀':'▶',u+(a<0?-29:29),v,16,col,'center')}v=clamp(v,86,h-90);diamond(u,v,col,8);txt(name+' '+d+'m',u,v-23,small?12:14,col,'center')}
 if(!g.vault.open)guideTo(g.vault,g.key?'已解锁密库':'密库','#ff7468');if(g.loot.length)guideTo(exitPoint,'撤离点',green);else if(boxes[0]&&(dist(g,boxes[0])>20||Math.abs(wrap(bearing(g,boxes[0])-g.yaw))>.75||!clear(g,boxes[0])))guideTo(boxes[0],'物资箱',gold);
@@ -258,10 +375,21 @@ document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElemen
 $('play').oncontextmenu=e=>e.preventDefault();
 $('view').onpointerdown=e=>{if(state!=='playing')return;if(touch||e.pointerType==='touch'){if(!touch||drag)return;drag=[...localPoint(e),e.pointerId];$('view').setPointerCapture(e.pointerId);return}
 if(!document.pointerLockElement){drag=[e.clientX,e.clientY,e.pointerId];lock()}
-if(e.button===0)pressFire();if(e.button===2)ads=true};
+};
+// Pointer events only signal the first mouse button down and the last one up.
+$('view').addEventListener('mousedown',e=>{
+ if(touch||state!=='playing')return;
+ if(e.button===0){mouseTrigger=true;pressFire()}
+ if(e.button===2)ads=true
+});
+window.addEventListener('mouseup',e=>{
+ if(touch)return;
+ if(e.button===0)mouseTrigger=fire=false;
+ if(e.button===2)ads=false
+});
 document.addEventListener('mousemove',e=>{if(state==='playing'&&document.pointerLockElement=== $('view'))look(e.movementX,e.movementY)});
 window.addEventListener('pointermove',e=>{if(state!=='playing'||!drag||drag[2]!==e.pointerId||document.pointerLockElement)return;let [x,y]=localPoint(e);look(x-drag[0],y-drag[1],touch?2:1.5);drag=[x,y,e.pointerId]});
-function release(e){if(drag&&drag[2]===e.pointerId)drag=null;if(e.pointerType!=='touch'&&!touch){if(e.button===0)fire=false;if(e.button===2)ads=false}}
+function release(e){if(drag&&drag[2]===e.pointerId)drag=null;if(e.pointerType!=='touch'&&!touch){mouseTrigger=fire=ads=false;if(e.type==='pointercancel'&&game)game.shotQueued=0}}
 window.addEventListener('pointerup',release);window.addEventListener('pointercancel',release);
 let last=performance.now(),menuLast=0;
 function loop(now){frameHealth((now-last)/1000);let dt=clamp((now-last)/1000,0,.085);last=now;if(state==='lobby'){if(now-menuLast>=32){weather(Math.min((now-menuLast)/1000,.08));menuLast=now}}else if(state==='playing'){let n=Math.ceil(dt/.021);for(let j=0;j<n&&state==='playing';j++)tick(dt/n);if(state==='playing')render(dt)}requestAnimationFrame(loop)}

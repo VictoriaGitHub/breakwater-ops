@@ -67,7 +67,7 @@ html,body{overscroll-behavior:none;-webkit-touch-callout:none;-webkit-user-selec
 #devices{position:absolute;left:50%;transform:translateX(-50%)}
 .panel .deviceSwitch{margin:0 0 12px}.panel .deviceSwitch button{flex:1}
 .mobileMode .key{display:none}.mobileMode #start{justify-content:center}
-#turnScreen{position:fixed;inset:0;z-index:99;background:linear-gradient(180deg,#03101bd9,#03121ef7),url(port.jpg) 64% 50% /cover;display:grid;place-items:center;padding:22px;text-align:center}
+#turnScreen{position:fixed;inset:0;z-index:99;background:linear-gradient(180deg,#03101bd9,#03121ef7),var(--port-image,none) 64% 50% /cover;display:grid;place-items:center;padding:22px;text-align:center}
 #turnScreen section{width:min(360px,96%)}#turnScreen h2{font-size:30px;letter-spacing:.09em;margin:25px 0 10px}
 #turnScreen p{font-size:16px;color:#d5e7f1;margin:0 0 36px}
 #turnScreen .rotateIcon{width:94px;height:94px;margin:auto;color:var(--y)}

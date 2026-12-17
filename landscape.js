@@ -153,11 +153,13 @@ function awaitTurn(kind){
 }
 function launchAction(){
  if(waitingTurn)return;
+ if(contextLost)return pauseMenu();
  if(touch){askLandscape();if(innerHeight>innerWidth&&!manualTurn){awaitTurn('start');return}}
  enterField()
 }
 function continueAction(){
  if(waitingTurn)return;
+ if(contextLost)return pauseMenu();
  if(touch){askLandscape();if(innerHeight>innerWidth&&!manualTurn){awaitTurn('resume');return}}
  unpauseField()
 }
@@ -253,7 +255,7 @@ function phoneSettings(){
   if(b.id==='ok')return back();if(b.id==='moveKeys')return openLayout();
   if(b.id==='restoreTab'){
    const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}}][tab];
-   Object.assign(pref,init);labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
+   Object.assign(pref,init);save();labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
   }
   if(!b.dataset.tune)return;
   const v=b.dataset.val;pref[b.dataset.tune]=v==='true'?true:v==='false'?false:v;
@@ -262,7 +264,7 @@ function phoneSettings(){
  menu.oninput=e=>{
   const a=e.target;if(!a.hasAttribute('data-slider'))return;
   pref[a.id]=Number(a.value);a.nextElementSibling.textContent=a.value;
-  if(a.id==='vol'){pref.muted=false;labels()}else{save();if(a.id.startsWith('hud')){refreshControls();syncLayout()}}
+  if(a.id==='vol'){pref.muted=false;save();labels()}else{save();if(a.id.startsWith('hud')){refreshControls();syncLayout()}}
  }
 }
 
@@ -279,7 +281,7 @@ function setSprint(on){
 function syncTrigger(){
  let aim=adsLatch;
  for(const f of fingers.values())if(f.holding||f.autoAim)aim=true;
- ads=aim;fire=shooters.size>0;
+ ads=aim;fire=shooters.size>0&&(!game.action||game.action.kind==='reload');
  if((ads||fire)&&game.runLocked)setSprint(false);
  keyEl.aim.classList.toggle('latched',ads)
 }
@@ -311,8 +313,9 @@ function makeStick(e,floating){
  if(motionFinger!==null||state!=='playing'||!touch)return;
  const [x,y]=localPoint(e),d=padNode.offsetWidth;
  const baseX=padNode.offsetLeft+d/2,baseY=padNode.offsetTop+d/2;
- const cx=floating?clamp(x,screenInfo.left+d*.48,screenW*.36):baseX;
- const cy=floating?clamp(y,screenH*.39,screenH-screenInfo.bottom-d*.43):baseY;
+ const custom=padNode.classList.contains('manualKey');
+ const cx=floating?clamp(x,screenInfo.left+d*.48,custom?screenW-screenInfo.right-d*.48:screenW*.36):baseX;
+ const cy=floating?clamp(y,custom?screenInfo.top+d*.48:screenH*.39,screenH-screenInfo.bottom-d*.43):baseY;
  // Preserve the actual touch origin at the edge of a floating pad.
  const f={type:'stick',cx:floating?x:cx,cy:floating?y:cy,d};
  if(!capture(e,f))return;
@@ -339,7 +342,7 @@ function gunDown(e,type){
   else f.holding=true;
   syncTrigger();return
  }
- if(game.action&&(game.action.kind!=='reload'||game.ammo>0))abortAction(game);
+ interruptForFire(game);
  f.autoAim=type==='fire'&&!!pref.quickADS;
  const first=!shooters.size;
  shooters.add(e.pointerId);syncTrigger();

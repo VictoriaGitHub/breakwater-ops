@@ -37,7 +37,6 @@ disk:'<g transform="rotate(18 50 46)"><rect x="21" y="9" width="58" height="75" 
 function art(id){return '<span class="art"><svg viewBox="0 0 100 92" aria-hidden="true">'+artPaths[id]+'</svg></span>'}
 const coin='<svg class="coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 1 10 5.5v11L12 23 2 17.5v-11zM16 8h-6l-3 4 3 4h6M5 12h9"/></svg>';
 function initMarket(){
-if(!pref.stash){pref.stash=[];pref.funds=45000+pref.total;pref.owned=[];pref.worn=[null,null,null];pref.album=[0,0,0,0];pref.pity=0;pref.jobs=0;pref.vaults=0}
 $('cash').onclick=()=>market('trade');$('stash').onclick=()=>market('stash');$('trade').onclick=()=>market('trade');$('contract').onclick=briefing;
 syncCash();save()
 }
@@ -48,25 +47,25 @@ $('cash').innerHTML=coin+pref.funds.toLocaleString('en-US');$('cash').title='行
 $('contract').innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none"><path d="M7 4H4v18h16V4h-3M8 2h8v5H8zM8 14l3 3 6-6"/></svg>'+currentJob()[0]+'<b>+'+money(currentJob()[1])+'</b>';
 $('equipList')?.remove();let worn=pref.worn.filter(x=>x!=null).map(i=>shop[i][0]);if(worn.length)$('equipped').querySelector('span').insertAdjacentHTML('beforeend','<span id="equipList">'+worn.join(' · ')+'</span>');
 }
-function briefing(){
+function briefing(){pullProgress();
 show('brief','雾港悬赏',row('当前委托',currentJob()[0])+row('撤离额外奖励',money(currentJob()[1]))+'<p>委托自动接取，完成并撤离后直接发放行动币，下次出击刷新任务。</p><h3 class="danger">特别目标 · 港区密库</h3><p>在地图上找到红色标记，击败「港督」自动获得钥匙。搜索附近的红色密库，首次开启必出大红。之后连续两次未出，下次必出。</p>'+btn('briefGo','查看大红图鉴'));$('briefGo').onclick=()=>market('album')
 }
 
 
 const sellPrice=i=>Math.floor(shop[i][1]*.7),sumItems=list=>list.reduce((s,o)=>s+o.val,0),itemTitle=(i,t)=>'<div class="itemhead">'+art(i[2])+'<div><small>'+t+'</small><b>'+i[0]+'</b></div></div>';
-function equipCard(i,trade){
+function equipCard(i){
 let [name,cost,slot,img,rank,desc]=shop[i],owned=pref.owned.includes(i),worn=pref.worn[slot]===i;
 return '<div class="item '+(worn?'worn':'')+'" style="--tier:'+colors[rank]+'">'+itemTitle([name,0,img],slots[slot]+' · '+(worn?'已装备':owned?'已拥有':grades[rank]))+'<div class="desc">'+desc+'</div><div class="buttons">'+(owned?'<button class="'+(worn?'activeKit':'buy')+'" data-equip="'+i+'">'+(worn?'卸下':'装备')+'</button><button data-sell="'+i+'">出售 '+money(sellPrice(i))+'</button>':'<button class="buy" data-buy="'+i+'" '+(pref.funds<cost?'disabled':'')+'>'+(pref.funds<cost?'余额不足':'购买并装备')+'　'+money(cost)+'</button>')+'</div></div>'
 }
 function pocket(list){return '<div class="bundle">'+list.map(o=>{let a=lootBook[o.id];return '<div class="pocket" style="--tier:'+colors[a[3]]+'">'+art(a[2])+'<b>'+a[0]+'</b><strong>'+money(o.val)+'</strong></div>'}).join('')+'</div>'}
 function market(tab,note='',keep=false){
-let pos=keep?$('panel').scrollTop:0;
+pullProgress();let pos=keep?$('panel').scrollTop:0;
 let stash=pref.stash,regular=stash.filter(o=>o.id<6),owned=pref.owned,section='',foot='',lead='';
 let tabs=[['stash','物资仓库'],['kit','我的装备'],['trade','交易所'],['album','大红图鉴']];
 let top='<div class="sect">'+tabs.map(([k,n])=>'<button data-tab="'+k+'" class="'+(tab===k?'selected':'')+'">'+n+'</button>').join('')+'<span class="money">'+coin+pref.funds.toLocaleString('en-US')+'</span></div>';
 if(tab==='trade'||tab==='kit'){
 lead=tab==='trade'?'用行动币购买装备，自动替换同栏装备。装备永久保留，可按原价的 70% 出售。':'每栏可装备一件。卸下后留在仓库，出击失败不掉落。';
-section='<div class="storegrid">'+(tab==='trade'?shop.map((_,i)=>i):owned).map(i=>equipCard(i,tab==='trade')).join('')+'</div>';
+section='<div class="storegrid">'+(tab==='trade'?shop.map((_,i)=>i):owned).map(i=>equipCard(i)).join('')+'</div>';
 if(tab==='kit'&&!owned.length)section='<div class="inventoryEmpty"><b>尚未购入装备</b>三把基础枪械随时可用，去交易所添置防具和配件。</div>';
 foot='已装备 '+pref.worn.filter(i=>i!=null).length+' / 3 栏'+(tab==='kit'?btn('toTrade','前往交易所','miniBtn'):btn('toKit','查看配装','miniBtn'))
 }else if(tab==='album'){
@@ -81,20 +80,24 @@ foot='<span>共 '+stash.length+' 件　估值 <b>'+money(sumItems(stash))+'</b><
 }
 show('market','后勤中心',top+'<p class="lead">'+lead+'</p>'+section+'<div class="marketfoot">'+foot+'</div><div role="status" class="restock">'+note+'</div>');
 $('panel').classList.add('market');$('panel').scrollTop=pos;
-let bind=(attr,fn)=>$('panel').querySelectorAll('[data-'+attr+']').forEach(b=>b.onclick=()=>fn(b.dataset[attr]));
+function unchanged(){
+ if(!pullProgress()&&stash===pref.stash&&owned===pref.owned)return true;
+ market(tab,'另一页面已更新仓库，请核对后重新操作',true);return false
+}
+let bind=(attr,fn)=>$('panel').querySelectorAll('[data-'+attr+']').forEach(b=>b.onclick=()=>unchanged()&&fn(b.dataset[attr]));
 bind('tab',t=>market(t));if($('toTrade'))$('toTrade').onclick=()=>market('trade');if($('toKit'))$('toKit').onclick=()=>market('kit');if($('toBrief'))$('toBrief').onclick=briefing;
 function done(s){syncCash();save();market(tab,s,true);tone(770,.13,.1,980);tone(1060,.15,.1,1300,.09)}
 bind('buy',v=>{let i=+v,[name,price,slot]=shop[i];if(owned.includes(i)||price>pref.funds)return;owned.push(i);pref.funds-=price;pref.worn[slot]=i;done('已购买并装备 '+name)});
 bind('equip',v=>{let i=+v,[name,,slot]=shop[i];if(!owned.includes(i))return;let remove=pref.worn[slot]===i;pref.worn[slot]=remove?null:i;done((remove?'已卸下 ':'已装备 ')+name)});
-function confirmSell(title,body,go){show('confirm','确认出售',row('物品',title)+'<p>'+body+'</p>'+btn('confirmSell','确认出售')+btn('cancelSell','取消','alt'));$('confirmSell').onclick=go;$('cancelSell').onclick=()=>market(tab)}
+function confirmSell(title,body,go){show('confirm','确认出售',row('物品',title)+'<p>'+body+'</p>'+btn('confirmSell','确认出售')+btn('cancelSell','取消','alt'));$('confirmSell').onclick=()=>unchanged()&&go();$('cancelSell').onclick=()=>market(tab)}
 bind('sell',v=>{let i=+v,[name,,slot]=shop[i];confirmSell(name,'出售可得 '+money(sellPrice(i))+'。如已装备，将自动卸下。',()=>{if(!owned.includes(i))return;if(pref.worn[slot]===i)pref.worn[slot]=null;owned.splice(owned.indexOf(i),1);pref.funds+=sellPrice(i);done('已出售 '+name+'　+'+money(sellPrice(i)))})});
 bind('cashout',v=>{let o=stash[+v],name=lootBook[o.id][0];let sell=()=>{if(!stash.includes(o))return;stash.splice(stash.indexOf(o),1);pref.funds+=o.val;done('已出售 '+name+'　+'+money(o.val))};if(o.id>=6)confirmSell(name,'这是大红藏品。出售可得 '+money(o.val)+'，图鉴仍会保留。',sell);else sell()});
-if($('sellAll'))$('sellAll').onclick=()=>confirmSell('非大红物资 × '+regular.length,'合计 '+money(sumItems(regular))+'，大红将继续保存在仓库中。',()=>{pref.stash=stash.filter(o=>o.id>=6);pref.funds+=sumItems(regular);done('批量出售完成　+'+money(sumItems(regular)))})
+if($('sellAll'))$('sellAll').onclick=()=>unchanged()&&confirmSell('非大红物资 × '+regular.length,'合计 '+money(sumItems(regular))+'，大红将继续保存在仓库中。',()=>{pref.stash=stash.filter(o=>o.id>=6);pref.funds+=sumItems(regular);done('批量出售完成　+'+money(sumItems(regular)))})
 }
-function loadKit(g){
+function loadKit(g){pullProgress();
 let [armor,mod,util]=pref.worn;g.maxArmor=g.armor=armor===0?35:armor===1?90:armor===6?125:0;g.speed=armor===1?.94:1;g.reactive=armor===6;g.radar=util===5;g.treasure=util===8;g.medic=util===4;
 if(g.medic)g.med+=2;g.gun={...g.gun};if(mod===2){g.gun.size=Math.ceil(g.gun.size*1.25);g.gun.load*=.6}else if(mod===3)g.gun.dmg=Math.round(g.gun.dmg*1.35);else if(mod===7){g.gun.dmg=Math.round(g.gun.dmg*1.2);g.gun.delay/=1.3;g.gun.kick*=.55}
-g.ammo=g.gun.size;g.reserve=g.ammo*5;g.job=currentJob();g.bonus=0;g.redT=0;
+g.ammo=g.gun.size;g.reserve=g.ammo*5;g.jobId=pref.jobs;g.job=currentJob();g.bonus=0;g.redT=0;
 }
 function secureArea(g){
 let sites=[[-22,0,-17,-3],[15,10,15,6],[-14,-11,-10,-9],[22,-18,19,-15]],valid=sites.filter(([x,z,u,v])=>allowed(x,z,.8)&&allowed(u,v,.5)),[x,z,u,v]=valid[Math.floor(rand()*valid.length)]||[-22,0,-17,-3];
@@ -106,14 +109,14 @@ g.guards.push(e);g.key=false
 function guardDown(g,e){if(g.reactive)g.armor=Math.min(g.maxArmor,g.armor+20);if(e.boss){g.key=true;msg('已击败港督　·　获得密库钥匙','#ff9a80');tone(350,.32,.2,820);tone(950,.3,.2,1220,.18)}}
 function grab(g,b){
 let redChance=[.018,.035,.065][pref.mode]*(g.treasure?2:1),id;
-if(b.vault){let jackpot=!pref.vaults||pref.pity>=2||rand()<[.23,.38,.55][pref.mode];pref.vaults++;pref.pity=jackpot?0:pref.pity+1;id=jackpot?6:rand()<.5?4:5;save()}
+if(b.vault){pullProgress();let jackpot=!pref.vaults||pref.pity>=2||rand()<[.23,.38,.55][pref.mode];pref.vaults++;pref.pity=jackpot?0:pref.pity+1;id=jackpot?6:rand()<.5?4:5;save()}
 else id=rand()<redChance?6:rand()<.18?4+Math.floor(rand()*2):Math.floor(rand()*4);
 if(id===6){let r=rand();id=r<.42?6:r<.73?7:r<.94?8:9}
 let a=lootBook[id],val=Math.round(a[1]*[.8,1,1.8][pref.mode]);g.loot.push({id,val});g.value+=val;g.reserve+=g.gun.size;if(b.i%3===2)g.med++;
 if(id>=6){g.redT=3.4;$('relic').innerHTML=art(a[2])+'<div><small>大红 · 稀世藏品</small><b>'+a[0]+'</b><strong>'+money(val)+'</strong></div>';$('relic').hidden=false;[330,494,660,988,1320].forEach((n,i)=>tone(n,.52,.17,n,i*.09));msg('藏品已装入背包，安全撤离后入库','#ffb5a0')}
 else{msg(a[0]+'  +'+money(val)+'   ·   弹药 +'+g.gun.size+(b.i%3===2?'   医疗包 +1':''),colors[a[3]]);tone(640,.28,.15);tone(960,.32,.12,960,.12)}
 }
-function bankLoot(g){for(let o of g.loot){pref.stash.push(o);if(o.id>=6)pref.album[o.id-6]++}if(g.job[2](g)){g.bonus=g.job[1];pref.funds+=g.bonus;pref.jobs++}}
+function bankLoot(g){for(let o of g.loot){pref.stash.push(o);if(o.id>=6)pref.album[o.id-6]++}if(g.jobId===pref.jobs&&g.job[2](g)){g.bonus=g.job[1];pref.funds+=g.bonus;pref.jobs++}}
 function hideRelic(){ $('relic').hidden=true }
 function showBag(){pause();show('bag','战术背包',row('当前估值',money(game.value))+row('密库钥匙',game.key?'已获取':game.vault.open?'已使用':'击败港督获取')+row(game.job[0],game.job[2](game)?'等待撤离':'进行中')+(game.loot.length?pocket(game.loot):'<p>背包为空，靠近物资箱搜索。</p>')+btn('bagResume','继续行动'));$('bagResume').onclick=resume}
 const litRed=lit(0xff3239);initMarket();

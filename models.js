@@ -145,7 +145,7 @@ function rifleModel(k,p,view){
 function coatedOptic(k){
  const key='coatedOptic'+k;
  if(!paintBank.has(key)){
-  const map=paint(256,256,(c,w,h)=>{
+  const map=paint(256,256,c=>{
    c.translate(128,128);let q=c.createRadialGradient(0,0,10,0,0,127);
    q.addColorStop(0,'#3daecb02');q.addColorStop(.64,'#47acbc0e');q.addColorStop(.92,'#479cba3d');q.addColorStop(1,'#0c283e9c');
    c.fillStyle=q;c.fillRect(-128,-128,256,256);
@@ -178,7 +178,7 @@ function wristUnit(rig,z){
  shape(mount,geometry('wrist9',()=>new T.PlaneGeometry(1,1)),paintBank.get('wrist9'),0,0,.033,.095,.059,1)
 }
 
-const innerScope=new T.MeshStandardMaterial({color:0x13171c,side:T.DoubleSide,roughness:.8}),glassMat=new T.MeshBasicMaterial({color:0x65bcd5,transparent:true,opacity:.1,depthWrite:false});
+const innerScope=new T.MeshStandardMaterial({color:0x13171c,side:T.DoubleSide,roughness:.8});
 
 
 const polarSky=new T.Texture(document.getElementById('horizon'));if(polarSky.image.complete)polarSky.needsUpdate=true;else polarSky.image.addEventListener('load',()=>{polarSky.needsUpdate=true;if(backdrop)backdrop.material.map.needsUpdate=true});
@@ -552,7 +552,7 @@ function dockDetails(){
  for(let i=-5;i<=5;i++)box(wharf,0x273a4c,-25+i,14,6.54,.85,1.08,.08);
  for(let j=0;j<6;j++)for(let k=0;k<j%3+1;k++)box(wharf,[0x506c70,0xa2543b,0x7b7866][(k+j)%3],-14+8*j,5.3+2.92*k,2,7.91,2.86,3);
  }
-function animateRig(g,dt){
+function animateRig(g){
  let k=g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running*(touch?blend*blend:1),lean=loading?amount:0,lower=loading?0:amount;
  let step=Math.sin(stride)*swing,up=Math.abs(Math.sin(stride))*swing;
  let aspect=Math.min(1,screenW/screenH*.98),restX=.195*aspect;
@@ -565,9 +565,9 @@ function animateRig(g,dt){
 }
 
 
-let showcase,inspectScene,inspectCam,turntable,inspectK=0,inspectDrag,zoomLevel=1,displayTick=0;
+let showcase,inspectScene,inspectCam,turntable,inspectK=0,inspectDrag,zoomLevel=1;
 function inspectGun(k){
- let panel=$('panel'),holder=$('displayGun');if(!holder)return;
+ let holder=$('displayGun');if(!holder)return;
  try{
  if(!showcase){showcase=new T.WebGLRenderer({alpha:true,antialias:true,powerPreference:'low-power'});showcase.setClearColor(0,0)}
  let cv=showcase.domElement;holder.replaceChildren(cv);inspectK=k;
@@ -579,7 +579,7 @@ function inspectGun(k){
  cv.onlostpointercapture=()=>inspectDrag=null;
  cv.onwheel=e=>{e.preventDefault();zoomLevel=clamp(zoomLevel-e.deltaY*.001,.84,1.72);drawGun()};
  drawGun()
- }catch(e){holder.innerHTML=rifle(k)}
+ }catch{holder.innerHTML=rifle(k)}
 }
 function drawGun(){
  let h=$('displayGun');if(!h||!turntable||!h.clientWidth)return;
@@ -589,7 +589,7 @@ function drawGun(){
 }
 function gunRoom(){
  show('guns','武器库','<div class="gunShow"><div id="displayGun"></div><span id="gunID"></span><small>拖动旋转　·　双击复位</small></div><div id="gunCards">'+guns.map((g,i)=>'<button class="choice" data-gun="'+i+'"><span><b>'+g.name+' · '+g.type+'</b><small>伤害 '+g.dmg+'　弹匣 '+g.size+'　射速 '+Math.round(60/g.delay)+'/分</small></span>'+rifle(i)+'</button>').join('')+'</div>'+btn('equipDone','完成配装'));
- function select(i){pref.gun=i;labels();$('gunID').textContent=guns[i].name;document.querySelectorAll('[data-gun]').forEach(b=>b.classList.toggle('active',+b.dataset.gun===i));inspectGun(i)}
+ function select(i){if(pref.gun!==i){pref.gun=i;save()}labels();$('gunID').textContent=guns[i].name;document.querySelectorAll('[data-gun]').forEach(b=>b.classList.toggle('active',+b.dataset.gun===i));inspectGun(i)}
  $('displayGun').ondblclick=()=>inspectGun(pref.gun);
  document.querySelectorAll('[data-gun]').forEach(b=>b.onclick=()=>select(+b.dataset.gun));
  $('equipDone').onclick=back;select(pref.gun)

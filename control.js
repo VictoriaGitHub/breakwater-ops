@@ -32,7 +32,7 @@ function travel(g,dt){
  for(let n=Math.max(1,Math.ceil(dt/.015)),i=0;i<n;i++){
  let t=dt/n,old=g.height;g.vy-=18*t;g.height+=g.vy*t;
  let floor=0;
- for(let w of wallList){if(w.h>old+.001||w.h>1.5)continue;let dx=Math.max(0,Math.abs(g.x-w.x)-w.w),dz=Math.max(0,Math.abs(g.z-w.z)-w.d);if(dx*dx+dz*dz<.34*.34)floor=Math.max(floor,w.h)}
+ for(let w of wallList){if(w.h>old+.001)continue;let dx=Math.max(0,Math.abs(g.x-w.x)-w.w),dz=Math.max(0,Math.abs(g.z-w.z)-w.d);if(dx*dx+dz*dz<.34*.34)floor=Math.max(floor,w.h)}
  if(g.height<=floor){if(!g.standing&&g.vy<-2.6){g.land=.056;tone(190,.22,.21,0,0,true)}g.standing=true;g.vy=0;g.height=floor}else g.standing=false;
  if(!occupied(g.x+g.vx*t,g.z,g.height,.34))g.x+=g.vx*t;else g.vx=0;
  if(!occupied(g.x,g.z+g.vz*t,g.height,.34))g.z+=g.vz*t;else g.vz=0
@@ -45,12 +45,13 @@ function travel(g,dt){
 const navIndex=(x,z)=>(Math.round(z)+40)*81+Math.round(x)+40;
 const navCell=v=>({x:v%81-40,z:Math.floor(v/81)-40});
 const navParent=new Int16Array(6561),navQueue=new Int16Array(6561);
-function closestFloor(p,r=5){
+function closestFloor(p,r=5,taken){
+ const free=(u,v)=>gridNav[navIndex(u,v)]&&(!taken||taken.every(o=>Math.hypot(o.x-u,o.z-v)>=1.2));
  let x=Math.round(clamp(p.x,-39,39)),z=Math.round(clamp(p.z,-39,39));
- if(gridNav[navIndex(x,z)])return {x,z};
+ if(free(x,z))return {x,z};
  let best=null,d=1e5;
  for(let u=Math.max(-39,x-r);u<=Math.min(39,x+r);u++)for(let v=Math.max(-39,z-r);v<=Math.min(39,z+r);v++){
-  let w=(u-p.x)**2+(v-p.z)**2;if(gridNav[navIndex(u,v)]&&w<d){d=w;best={x:u,z:v}}
+  let w=(u-p.x)**2+(v-p.z)**2;if(w<d&&free(u,v)){d=w;best={x:u,z:v}}
  }
  return best
 }
@@ -100,7 +101,7 @@ function deploySquad(g){
   }
  }
  for(const [i,e] of g.guards.entries()){
-  const home=closestFloor(e,9);
+  const home=closestFloor(e,9,taken);
   if(home&&(!allowed(e.x,e.z,.4)||taken.some(o=>dist(e,o)<1.2))){e.x=home.x;e.z=home.z}
   taken.push(e);
   Object.assign(e,{home:e.x,baseZ:e.z,role:e.boss?'captain':e.heavy?'anchor':['scout','wing','rifle'][i%3],side:i%2?-1:1,
@@ -111,7 +112,7 @@ function deploySquad(g){
 }
 function routeOrder(e,task,pt,period){
  const target=pt&&{x:pt.x,z:pt.z};
- if(task!==e.task||!target||!e.target||dist(target,e.target)>.7||e.stuck>.48){
+ if(task!==e.task||!target||!e.target||dist(target,e.target)>.7||e.stuck>.48||(!e.route?.length&&dist(e,target)>.4)){
   e.target=target;e.route=target?pathTo(e,target):[];e.stuck=0
  }
  e.task=task;e.rethink=period
@@ -165,7 +166,7 @@ function patrolGoal(e){
  return {x:e.home,z:e.baseZ}
 }
 function planGuard(e,g){
- const t=e.last,m=pref.mode;
+ const t=e.last;
  if(!e.alert||!t){
   e.cover=null;e.support=false;e.last=null;
   if(e.task!=='patrol'||!e.target||e.stuck>.48||(!e.route.length&&e.wait<=0)){
@@ -275,9 +276,10 @@ function updateEnemy(e,dt){
 }
 
 function abortAction(g){if(g.action){g.action=null;tone(205,.1,.08,100)}}
+function interruptForFire(g){if(g.action&&(g.action.kind!=='reload'||g.ammo>0))abortAction(g)}
 function pressFire(){
  let g=game;if(state!=='playing')return;
- if(g.action&&(g.action.kind!=='reload'||g.ammo>0))abortAction(g);
+ interruptForFire(g);
  g.shotQueued=touch?(g.cd>0&&g.cd<.075?g.cd+.024:0):.14;fire=true;shoot()
 }
 function tilt(dx,dy,scale){

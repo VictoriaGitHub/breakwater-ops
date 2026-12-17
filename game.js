@@ -130,7 +130,24 @@ $('overlay').onclick=e=>{if(e.target===$('overlay')&&dialog!=='result')back()};
 document.addEventListener('click',e=>{if(e.target.closest('button')){unlock();tone(840,.075,.08,490)}},true);
 labels();
 const fx=$('fx').getContext('2d'),hud=$('hud').getContext('2d'),rain=Array.from({length:110},()=>[rand(),rand(),rand()]);
-function resize(){measureStage();safeEdges();syncLayout();let d=Math.min(devicePixelRatio,2);for(let c of [fx,hud]){if(c.canvas.width!==Math.floor(screenW*d)||c.canvas.height!==Math.floor(screenH*d)){c.canvas.width=screenW*d;c.canvas.height=screenH*d;}c.setTransform(d,0,0,d,0,0)}if(renderer&&camera&&hand){let ratio=Math.min(devicePixelRatio,1.4,Math.sqrt((touch?780000:simpleMode?680000:1950000)/(screenW*screenH)))*quality;if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);if(renderer.domElement.width!==Math.floor(screenW*ratio)||renderer.domElement.height!==Math.floor(screenH*ratio))renderer.setSize(screenW,screenH,false);hand.fov=fixedFov(64);camera.aspect=hand.aspect=screenW/screenH;camera.updateProjectionMatrix();hand.updateProjectionMatrix()}}
+// Resolution changes must not remeasure the page or reposition a held joystick.
+function sizeScene(){
+ if(!renderer)return;
+ const ratio=Math.min(devicePixelRatio,1.4,Math.sqrt((touch?780000:simpleMode?680000:1950000)/(screenW*screenH)))*quality;
+ if(renderer.getPixelRatio()!==ratio||renderer.domElement.width!==Math.floor(screenW*ratio)||renderer.domElement.height!==Math.floor(screenH*ratio))
+  renderer.setDrawingBufferSize(screenW,screenH,ratio)
+}
+function resize(){
+ measureStage();safeEdges();syncLayout();
+ const d=touch?Math.min(devicePixelRatio,1.65,Math.sqrt(1300000/(screenW*screenH))):Math.min(devicePixelRatio,2);
+ for(const c of [fx,hud]){
+  if(c.canvas.width!==Math.floor(screenW*d)||c.canvas.height!==Math.floor(screenH*d)){c.canvas.width=screenW*d;c.canvas.height=screenH*d}
+  c.setTransform(d,0,0,d,0,0)
+ }
+ if(renderer&&camera&&hand){
+  sizeScene();hand.fov=fixedFov(64);camera.aspect=hand.aspect=screenW/screenH;camera.updateProjectionMatrix();hand.updateProjectionMatrix()
+ }
+}
 screenW=innerWidth;screenH=innerHeight;
 function weather(dt){fx.clearRect(0,0,screenW,screenH);fx.strokeStyle='#d1eaff35';fx.lineWidth=.8;fx.beginPath();for(let a of rain){a[1]+=dt*(.35+a[2]*.55);a[0]-=dt*.085;if(a[1]>1||a[0]<0){a[0]=rand()*1.1;a[1]=0}let x=a[0]*screenW,y=a[1]*screenH;fx.moveTo(x,y);fx.lineTo(x-3*a[2],y+16*a[2])}fx.stroke()}
 
@@ -238,7 +255,7 @@ async function enterField(){
   if(renderer.getContext().isContextLost())throw new Error('Lost WebGL context');
   bootMeter.set(100,'部署完毕','行动开始');await bootMeter.paint();
   clearInput();last=performance.now();state='playing';bootMeter.hide();checkScreen();
-  if(document.hidden)pause();
+  if(document.hidden||contextLost)pause();
   tone(274,.3,.18,480);tone(628,.3,.12,628,.16)
  }catch(e){
   console.error(e);clearInput();if(document.pointerLockElement)document.exitPointerLock();
@@ -263,7 +280,16 @@ function move(o,x,z,r=.36){if(allowed(o.x+x,o.z,r))o.x+=x;if(allowed(o.x,o.z+z,r
 function wallRay(x,y,z,dx,dy,dz,max){let m=max;for(let w of wallList){let ax=(w.x-w.w-x)/(dx||1e-8),bx=(w.x+w.w-x)/(dx||1e-8),az=(w.z-w.d-z)/(dz||1e-8),bz=(w.z+w.d-z)/(dz||1e-8),a=Math.max(Math.min(ax,bx),Math.min(az,bz),0),b=Math.min(Math.max(ax,bx),Math.max(az,bz),m);if(b<a)continue;let ay=y+a*dy;if(ay<=w.h&&ay>=0)m=a;else if(ay>w.h&&dy<0&&y+b*dy<=w.h)m=(w.h-y)/dy}return m}
 function clear(a,b,h=1.45){let d=dist(a,b)||.01;return wallRay(a.x,h,a.z,(b.x-a.x)/d,0,(b.z-a.z)/d,d)>=d-.01}
 function msg(s,c='#ffda52'){game.msg=s;game.msgT=2.45;game.msgColor=c}
-function near(){let g=game,rank=c=>dist(g,c)+Math.abs(wrap(bearing(g,c)-g.yaw))*.54+(c.vault&&!g.key?2:0);return g.crates.filter(c=>!c.open&&dist(c,g)<2.9&&clear(g,c,.75)).sort((a,b)=>rank(a)-rank(b))[0]}
+function near(){
+ let g=game,closest,score=Infinity;
+ for(const c of g.crates){
+  if(c.open)continue;
+  const d=dist(g,c);if(d>=2.9||!clear(g,c,.75))continue;
+  const n=d+Math.abs(wrap(bearing(g,c)-g.yaw))*.54+(c.vault&&!g.key?2:0);
+  if(n<score){score=n;closest=c}
+ }
+ return closest
+}
 function act(kind){let g=game;if(state!=='playing'||g.action)return;let sec,what,c;
 if(kind==='use'){c=near();if(!c)return msg('靠近黄色物资箱再搜索');if(c.vault&&!g.key)return msg('密库已上锁，击败港督获取钥匙','#ff846e');sec=(c.vault?2.6:1.15)*(g.treasure?.55:1);what=c.vault?'密库解锁中':'正在搜索'}
 if(kind==='reload'){if(g.ammo===g.gun.size)return msg('弹匣已满');if(!g.reserve)return msg('备弹不足，请搜索物资箱');sec=g.gun.load;what='更换弹匣';tone(1700,.16,.27,0,0,true)}
@@ -294,8 +320,14 @@ g.soundT=Math.max(0,g.soundT-dt);g.shotQueued=Math.max(0,g.shotQueued-dt);travel
 if(g.ammo===0&&g.reserve>0&&!g.action&&g.cd<=0)act('reload');
 if(g.action){let s=g.action;s.t+=dt;if(s.c&&(dist(s.c,g)>3.15||!clear(g,s.c,.75))){g.action=null;msg('已离开搜索范围')}else if(s.t>=s.sec)finishAct(s)}
 let aiming=ads&&!g.action;
-if(touch){const rate=aiming?[18,23,15][pref.gun]:23;g.aim+=((aiming?1:0)-g.aim)*(1-Math.exp(-rate*dt));if(Math.abs(g.aim-Number(aiming))<.008)g.aim=Number(aiming);if(g.quickWait&&(!ads||g.aim>=.68))g.quickWait=false}
+if(touch){const rate=aiming?[24,28,19][pref.gun]:26;g.aim+=((aiming?1:0)-g.aim)*(1-Math.exp(-rate*dt));if(Math.abs(g.aim-Number(aiming))<.008)g.aim=Number(aiming);if(g.quickWait&&(!ads||g.aim>=quickAimPoint))g.quickWait=false}
 else g.aim+=((aiming?1:0)-g.aim)*Math.min(1,dt*14);
+if(touch&&(g.pendingPitch||g.pendingYaw)){
+ const portion=1-Math.exp(-dt*76),rise=g.pendingPitch*portion;
+ g.pitch=clamp(g.pitch+rise,-1.35,1.35);g.yaw=wrap(g.yaw+g.pendingYaw*portion);
+ g.breath+=rise*.78;g.pendingPitch-=rise;g.pendingYaw*=1-portion;
+ if(Math.abs(g.pendingPitch)+Math.abs(g.pendingYaw)<.000002)g.pendingPitch=g.pendingYaw=0
+}
 let recovery=g.breath*(1-Math.exp(-dt*9));g.breath-=recovery;g.pitch=clamp(g.pitch-recovery,-1.35,1.35);g.recoil*=Math.exp(-dt*9);
 if(touch)thumbAssist(g,dt);
 if((fire||g.shotQueued>0)&&(!touch||!g.quickWait))shoot();
@@ -307,23 +339,36 @@ if(g.inside&&g.loot.length){g.exit+=dt;if(g.exit>=4)end(true)}else g.exit=0;
 function render(dt){
 let g=game,k=g.aim;
 camera.position.set(g.x,eyeY(g)+Math.sin(2*g.bob)*.019*g.walk*(1-k*.85),g.z);camera.rotation.set(g.pitch,-g.yaw,0,'YXZ');camera.fov=fixedFov(75+(g.gun.zoom-75)*k+(touch?0:g.running*5));camera.updateProjectionMatrix();camera.updateMatrixWorld();
-if(touch)drawThumbs();animateRig(g,dt);distanceDetails(g);
+const nearby=g.action?null:near();if(touch)drawThumbs(nearby);animateRig(g,dt);distanceDetails(g);
 smoke.forEach((s,i)=>{let t=(g.t*.24+i/16)%1;s.position.set(Math.sin(i+g.t)*.38+t*1.42,t*7,.3*Math.cos(i+g.t));s.scale.setScalar(.72+t*3.4);s.material.opacity=.46*(1-t)});
-renderer.clear();renderer.render(world,camera);renderer.clearDepth();renderer.render(handScene,hand);drawHud()
+renderer.clear();renderer.render(world,camera);renderer.clearDepth();renderer.render(handScene,hand);drawHud(nearby)
 }
 
 
 const gold='#ffd338',green='#55ffd2',white='#f5fbff',red='#ff7054';
-function drawHud(){
+const radarTiles=new Map();
+function drawHud(nearby){
 let c=hud,g=game,w=screenW,h=screenH,x=w/2,y=h/2,small=w<750||h<530,space=small?12:24;
 c.clearRect(0,0,w,h);$('injury').style.opacity=Math.max(0,g.hurt*1.8,g.hp<26?.32:0);
-const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)},txt=(s,x,y,size=15,col=white,align='left')=>{c.font='bold '+size+'px Arial,"PingFang SC",sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillStyle=col;c.shadowColor='#010b10';c.shadowBlur=4;c.fillText(s,x,y);c.shadowBlur=0},
+const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)},txt=(s,x,y,size=15,col=white,align='left')=>{c.font='bold '+size+'px Arial,"PingFang SC",sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillStyle=col;c.shadowColor='#010b10';if(touch)c.shadowOffsetY=1.5;else c.shadowBlur=4;c.fillText(s,x,y);if(touch)c.shadowOffsetY=0;else c.shadowBlur=0},
 line=(a,b,x,y,col,l=2)=>{c.strokeStyle=col;c.lineWidth=l;c.beginPath();c.moveTo(a,b);c.lineTo(x,y);c.stroke()},
 diamond=(x,y,col,r=8)=>{c.save();c.translate(x,y);c.rotate(pi/4);rect(-r,-r,r*2,r*2,'#03141ec9');c.strokeStyle=col;c.lineWidth=2;c.strokeRect(-r,-r,r*2,r*2);rect(-2,-2,4,4,col);c.restore()};
 let ms=h<340?66:small?86:147,top=space+screenInfo.top;let rightSpace=space+screenInfo.right;space+=screenInfo.left;
-function radar(u,v,m){rect(u-1,v-1,m+2,m+2,'#d3edfc80');rect(u,v,m,m,'#0e202cee');let s=m/81,xx=x=>u+m/2+x*s,zz=z=>v+m/2+z*s;
-for(let i=1;i<8;i++){line(u+i*m/8,v,u+i*m/8,v+m,'#9bbbd525',1);line(u,v+i*m/8,u+m,v+i*m/8,'#9bbbd525',1)}
-for(let b of wallList)rect(xx(b.x-b.w),zz(b.z-b.d),b.w*s*2,b.d*s*2,'#566c78');
+function radar(u,v,m){
+ const s=m/81,xx=x=>u+m/2+x*s,zz=z=>v+m/2+z*s;
+ rect(u-1,v-1,m+2,m+2,'#d3edfc80');
+ const pixels=Math.round(m*2);
+ let tile=radarTiles.get(pixels);
+ if(!tile){
+  tile=document.createElement('canvas');tile.width=tile.height=pixels;
+  const a=tile.getContext('2d');a.scale(pixels/81,pixels/81);a.fillStyle='#0e202c';a.fillRect(0,0,81,81);
+  a.lineWidth=81/m;a.strokeStyle='#9bbbd525';a.beginPath();
+  for(let i=1;i<8;i++){let q=i*81/8;a.moveTo(q,0);a.lineTo(q,81);a.moveTo(0,q);a.lineTo(81,q)}
+  a.stroke();a.fillStyle='#566c78';
+  for(const b of wallList)a.fillRect(40.5+b.x-b.w,40.5+b.z-b.d,b.w*2,b.d*2);
+  if(radarTiles.size>=4)radarTiles.clear();radarTiles.set(pixels,tile)
+ }
+ c.drawImage(tile,u,v,m,m);
 if(!g.vault.open)diamond(xx(g.vault.x),zz(g.vault.z),'#ff514f',m>200?9:5);for(let b of g.crates)if(!b.open&&!b.vault)rect(xx(b.x)-2,zz(b.z)-2,4,4,gold);
 for(let e of g.guards)if(e.hp>0&&(e.alert>0||e.boss||g.radar&&g.t%8<3)){rect(xx(e.x)-2,zz(e.z)-2,5,5,e.boss?'#ff9c35':red);if(e.boss&&m>200)txt('港督',xx(e.x),zz(e.z)-12,13,'#ffb745','center')}
 diamond(xx(exitPoint.x),zz(exitPoint.z),green,m>200?8:4);
@@ -336,11 +381,11 @@ if(small&&w>480)txt(money(g.value),mx,top+62,13);if(!small){txt('背包  '+g.loo
 if(w>=(touch?800:700)){let deg=(g.yaw*180/pi%360+360)%360;for(let i=-5;i<=5;i++){let n=Math.round(deg/15)*15+i*15,u=x+(n-deg)*2.46;let a=(n+360)%360;line(u,15,u,a%45?20:25,'#fff9',1);if(a%45===0)txt(['北','东北','东','东南','南','西南','西','西北'][a/45],u,36,13,white,'center')}rect(x-2,10,4,11,gold)}
 function screen(o,hh){let v=V(o.x,hh,o.z).project(camera);return [x+v.x*x,y-v.y*y,v.z>0&&v.z<1]}
 for(let e of g.guards){if(e.hp<=0||e.alert<=0||!canSeePlayer(e,g))continue;let [u,v,ok]=screen(e,2.12-.36*(e.stance||0));if(!ok)continue;let s=clamp(680/dist(g,e),28,63);rect(u-s/2,v,s,4,'#08141a88');rect(u-s/2,v,s*e.hp/e.base,4,e.hit>0?white:red);if(e.boss)txt('港督',u,v-29,15,'#ff9c72','center');else if(e.reloadT>0&&dist(e,g)<16)txt('换弹',u,v-23,12,white,'center');if(e.hit>0)txt('−'+e.lastHit,u,v-14,14,white,'center')}
-let boxes=g.crates.filter(q=>!q.open&&!q.vault).sort((a,b)=>dist(a,g)-dist(b,g));
-for(let b of boxes){let d=dist(b,g);if(d>21||d<1.25||!clear(g,b,1.01))continue;let [u,v,ok]=screen(b,1.16);if(ok){diamond(u,v,gold,6);txt(Math.ceil(d)+' m',u,v-21,13,gold,'center')}}
+let nearestBox,boxDistance=Infinity;
+for(let b of g.crates){if(b.open||b.vault)continue;let d=dist(b,g);if(d<boxDistance){nearestBox=b;boxDistance=d}if(d>21||d<1.25||!clear(g,b,1.01))continue;let [u,v,ok]=screen(b,1.16);if(ok){diamond(u,v,gold,6);txt(Math.ceil(d)+' m',u,v-21,13,gold,'center')}}
 function guideTo(b,name,col){let a=wrap(bearing(g,b)-g.yaw),d=Math.ceil(dist(g,b));if(d<=3)return;let [u,v,ok]=screen(b,3.5);
 let edge=!ok||u<65||u>w-65;if(edge){u=a<0?55:w-55;v=y;txt(a<0?'◀':'▶',u+(a<0?-29:29),v,16,col,'center')}v=clamp(v,86,h-90);diamond(u,v,col,8);txt(name+' '+d+'m',u,v-23,small?12:14,col,'center')}
-if(!g.vault.open)guideTo(g.vault,g.key?'已解锁密库':'密库','#ff7468');if(g.loot.length)guideTo(exitPoint,'撤离点',green);else if(boxes[0]&&(dist(g,boxes[0])>20||Math.abs(wrap(bearing(g,boxes[0])-g.yaw))>.75||!clear(g,boxes[0])))guideTo(boxes[0],'物资箱',gold);
+if(!g.vault.open)guideTo(g.vault,g.key?'已解锁密库':'密库','#ff7468');if(g.loot.length)guideTo(exitPoint,'撤离点',green);else if(nearestBox&&(dist(g,nearestBox)>20||Math.abs(wrap(bearing(g,nearestBox)-g.yaw))>.75||!clear(g,nearestBox)))guideTo(nearestBox,'物资箱',gold);
 let base=h-(small?12:24)-screenInfo.bottom,bw=small?110:184;
 if(touch){base=h-12-screenInfo.bottom;bw=95}if(g.maxArmor){rect(space,base-14,bw,4,'#092136');rect(space,base-14,bw*g.armor/g.maxArmor,4,'#64ccff');txt('护甲 '+g.armor,space,base-53,small?12:15,'#7dd7ff')}
 rect(space,base-7,bw,7,'#031722bb');rect(space,base-7,bw*g.hp/100,7,g.hp<30?red:white);
@@ -354,7 +399,7 @@ if(g.hurt>0){c.setTransform(c.canvas.width/w,0,0,c.canvas.height/h,x*c.canvas.wi
 extraHUD(c,g,x,y,w,h,txt,rect,line,small);let prompt='',progress=-1,col=white;
 if(g.action){prompt=g.action.what;progress=g.action.t/g.action.sec;col=gold}
 else if(g.inside){prompt=g.loot.length?'正在撤离   '+(4-g.exit).toFixed(1)+' s':'至少携带一件物资才能撤离';progress=g.exit/4;col=green}
-else if(near()?.vault){prompt=g.key?(touch?'点击搜索开启密库':'[ E ]   使用密库钥匙'):'击败港督获取密库钥匙';col='#ff9389'}else if(near()){prompt=touch?'点击搜索':'[ E ]   搜索物资箱';col=gold}
+else if(nearby?.vault){prompt=g.key?(touch?'点击搜索开启密库':'[ E ]   使用密库钥匙'):'击败港督获取密库钥匙';col='#ff9389'}else if(nearby){prompt=touch?'点击搜索':'[ E ]   搜索物资箱';col=gold}
 else if(g.ammo===0)prompt=g.reserve?(touch?'正在准备换弹':'[ R ]   更换弹匣'):'弹药耗尽';
 if(prompt){let a=y+h*(touch?.31:.18),pw=touch?Math.min(200,w*.28):234;rect(x-pw/2,a-19,pw,38,'#07131dcc');txt(prompt,x,a,touch?Math.min(15,pw/(prompt.length+1)):16,col,'center');if(progress>=0)rect(x-pw/2,a+17,pw*progress,3,col)}
 if(g.msgT>0)txt(g.msg,x,y-h*.176,small?14:18,g.msgColor,'center');

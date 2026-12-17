@@ -447,15 +447,25 @@ function caseFar(vault){
 function remoteGun(parent){
  let g=group(parent);box(g,0x1c252d,0,0,.066,.08,.108,.55);box(g,0x141a22,0,-.088,.122,.05,.16,.081);box(g,0x2a3438,0,.088,.025,.071,.058,.16);box(g,0x20242b,0,.015,.435,.04,.04,.235);weld(g,'remoteGun',true);return g
 }
+const fieldFrustum=new T.Frustum(),projectionView=new T.Matrix4(),fieldBounds=new T.Sphere();
+function inView(o,r){
+ fieldBounds.center.set(o.x,1,o.z);fieldBounds.radius=r;
+ return fieldFrustum.intersectsSphere(fieldBounds)
+}
 function distanceDetails(g){
+ if(touch)fieldFrustum.setFromProjectionMatrix(projectionView.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
  for(let c of g.crates){
-  c.p.visible=!fullyHidden(c,c.vault?1.19:.9,c.open?2:1.24);if(!c.p.visible)continue;
+  c.p.visible=(!touch||inView(c,2.15))&&!fullyHidden(c,c.vault?1.19:.9,c.open?2:1.24);if(!c.p.visible)continue;
   const far=!c.open&&dist(c,g)>(touch?10:15)+(c.far.visible?-.7:.7);
   c.chest.visible=c.lid.visible=!far;c.far.visible=far
  }
  for(let e of g.guards){
   if(e.hp<=0)continue;
-  e.p.visible=e.shade.visible=!fullyHidden(e,1.05,e.boss?2.14:2);if(!e.p.visible)continue;
+  e.p.visible=e.shade.visible=(!touch||inView(e,2.5))&&!fullyHidden(e,1.05,e.boss?2.14:2);if(!e.p.visible)continue;
+  if(touch){
+   // AI still runs at simulation speed. Articulate visible skeletons once per displayed frame.
+   poseRanger(e,e.runSpeed||0,e.poseDelta||0);e.poseDelta=0
+  }
   const far=e.mesh.geometry!==rangerKit.geom;e.gun.visible=e.visor.visible=!far;e.uniform.visible=!far||e.boss||e.heavy;e.simpleGun.visible=far;
  }
 }
@@ -553,7 +563,7 @@ function dockDetails(){
  for(let j=0;j<6;j++)for(let k=0;k<j%3+1;k++)box(wharf,[0x506c70,0xa2543b,0x7b7866][(k+j)%3],-14+8*j,5.3+2.92*k,2,7.91,2.86,3);
  }
 function animateRig(g){
- let k=g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running*(touch?blend*blend:1),lean=loading?amount:0,lower=loading?0:amount;
+ let k=touch?1-Math.pow(1-g.aim,1.36):g.aim,blend=1-k,phase=g.action?g.action.t/g.action.sec:0,amount=Math.sin(pi*phase),loading=g.action?.kind==='reload',stride=g.bob,swing=g.walk*blend,fast=g.running*(touch?blend*blend*(fire?.32:1):1),lean=loading?amount:0,lower=loading?0:amount;
  let step=Math.sin(stride)*swing,up=Math.abs(Math.sin(stride))*swing;
  let aspect=Math.min(1,screenW/screenH*.98),restX=.195*aspect;
  weapon.position.set(restX*blend+step*.011+lean*.069+fast*.047+g.swayX*blend,-.166-.081*blend-up*.01-lower*.28-lean*.084-fast*.047-g.jumpOffset*blend+g.swayY*blend,-.422+.197*k+g.recoil*(touch?.031:.048)-.04*fast-.065*lean);
@@ -602,10 +612,20 @@ function performanceMode(renderer){
 }
 let simpleMode=false,quality=1,meanTime=0,samples=0;
 function frameHealth(delta){
- if((simpleMode&&!touch)||state!=='playing'||delta>.35||game.t<.9)return;
- meanTime+=delta;samples++;if(samples<48)return;
- let old=quality,ms=1000*meanTime/samples;
- if(ms>(touch?24:32))quality=Math.max(touch?.71:.63,quality-.1);else if(ms<17.6)quality=Math.min(1,quality+.045);
- if(old!==quality)resize();meanTime=samples=0
+ if((simpleMode&&!touch)||state!=='playing'||delta>.35||game.t<.5||delta<=0)return;
+ meanTime+=Math.min(.085,delta);samples++;
+ // Sustained slow frames get a prompt response. Restore detail only after a stable interval.
+ if(touch?(meanTime<.42||samples<10):samples<48)return;
+ const old=quality,ms=1000*meanTime/samples;
+ if(touch){
+  if(ms>21.2){quality=Math.max(.71,quality-(ms>31?.145:.075));game.stableTime=0}
+  else if(ms<17.65&&!fire&&!ads&&lookFinger===null){
+   game.stableTime=(game.stableTime||0)+meanTime;
+   if(game.stableTime>=1.2){quality=Math.min(1,quality+.065);game.stableTime=0}
+  }else game.stableTime=0
+ }else if(ms>32)quality=Math.max(.63,quality-.1);
+ else if(ms<17.6)quality=Math.min(1,quality+.045);
+ if(old!==quality)sizeScene();
+ meanTime=samples=0
 }
 

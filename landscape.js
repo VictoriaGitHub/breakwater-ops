@@ -269,7 +269,8 @@ function phoneSettings(){
 }
 
 // Keep gesture ownership for the lifetime of each contact, even across button boundaries.
-let adsLatch=false,lookFinger=null;
+let adsLatch=false,lookFinger=null,buttonLook=null;
+const quickAimPoint=.73;
 const aimMode=()=>pref.aimMode??(pref.holdAim===true?'hold':pref.holdAim===false?'tap':'mix');
 const keyEl={};for(const b of document.querySelectorAll('[data-act]'))keyEl[b.dataset.act]=b;
 const padNode=$('pad'),thumbNode=$('nub');
@@ -286,23 +287,24 @@ function syncTrigger(){
  keyEl.aim.classList.toggle('latched',ads)
 }
 function resetThumbs(){
- fingers.clear();shooters.clear();motionFinger=lookFinger=null;adsLatch=false;
+ fingers.clear();shooters.clear();motionFinger=lookFinger=buttonLook=null;adsLatch=false;
  padNode.style.removeProperty('transform');padNode.classList.remove('boost','locked','arming','moving','primed');
  thumbNode.style.transform='';keyEl.aim.classList.remove('latched');
- if(game){game.quickWait=false;game.runLocked=false;game.sprintPush=false;game.aimSlow=1;game.lockTime=0;game.recoilBurst=0}
+ if(game){game.quickWait=false;game.runLocked=false;game.sprintPush=false;game.aimSlow=1;game.lockTime=0;game.recoilBurst=0;game.pendingPitch=game.pendingYaw=0;game.moveYaw=game.yaw}
  for(const b of document.querySelectorAll('#touch .pressed'))b.classList.remove('pressed')
 }
 function capture(e,f){
- const [x,y]=localPoint(e);Object.assign(f,{x,y,t:e.timeStamp,started:e.timeStamp,path:0,el:e.currentTarget});
+ const [x,y]=localPoint(e);Object.assign(f,{x,y,originX:x,originY:y,t:e.timeStamp,started:e.timeStamp,path:0,el:e.currentTarget});
  try{f.el.setPointerCapture(e.pointerId)}catch{return false}
  fingers.set(e.pointerId,f);return true
 }
 function stickMove(x,y,f){
  const dx=x-f.cx,dy=y-f.cy,len=Math.hypot(dx,dy),r=f.d*.36;
  // Radial dead zone with a longer low speed range for corner peeks.
- const t=clamp((len/r-.082)/.918,0,1),power=t*(.69+.31*t);
+ const t=clamp((len/r-.064)/.936,0,1),power=t*(.75+.25*t);
  joy[0]=len?dx*power/len:0;joy[1]=len?dy*power/len:0;
- if(-joy[1]>.62&&Math.abs(joy[0])<.086)joy[0]=0;
+ // Ease out of the forward dead zone instead of stepping sideways at its edge.
+ if(-joy[1]>.6)joy[0]*=clamp((Math.abs(joy[0])-.036)/.096,0,1);
  const was=game.sprintPush;game.sprintPush=power>(was?.74:.915)&&-joy[1]>(was?.55:.73);
  f.arm=!!pref.lockRun&&-dy>f.d*.89&&Math.abs(dx)<f.d*.4;
  if(!f.arm)game.lockTime=0;
@@ -347,7 +349,7 @@ function gunDown(e,type){
  const first=!shooters.size;
  shooters.add(e.pointerId);syncTrigger();
  if(!first&&type!=='left')return;
- game.quickWait=first&&f.autoAim&&game.aim<.68&&game.ammo>0&&!game.action;
+ game.quickWait=first&&f.autoAim&&game.aim<quickAimPoint&&game.ammo>0&&!game.action;
  if(!game.quickWait)pressFire()
 }
 for(const [b,type] of [[keyEl.fire,'fire'],[$('leftShot'),'left'],[keyEl.aim,'aim']])b.onpointerdown=e=>gunDown(e,type);
@@ -362,25 +364,46 @@ for(const type of ['jump','duck','med','reload','use']){
   else act(type)
  }
 }
+// A dedicated look finger takes priority. Otherwise the first deliberate
+// drag on aim/fire owns the view until it lifts or the other thumb takes over.
 function turnSample(f,s){
- const [x,y]=localPoint(s),dx=x-f.x,dy=y-f.y,ms=Math.max(1,s.timeStamp-f.t);
- f.x=x;f.y=y;f.t=s.timeStamp;
+ const [x,y]=localPoint(s),dx=x-f.x,dy=y-f.y,elapsed=s.timeStamp-f.t;
  const len=Math.hypot(dx,dy);
- if(!len||!Number.isFinite(len)||len>screenW*.8)return;
- f.path+=len;
- // A small touch slop applies once per button, never to a continuing swipe.
- if(f.type!=='look'&&f.path<2.3)return;
+ if(!len||!Number.isFinite(len))return;
+ f.x=x;f.y=y;f.t=s.timeStamp;
+ if(len>screenW*.8)return;
  const ref=clamp(850/screenW,.72,1.45);
- const speed=len*ref/ms;
- f.velocity=f.velocity==null?speed:f.velocity+(speed-f.velocity)*(1-Math.exp(-ms/27));
+ f.path+=len;
+ if(f.type!=='look'){
+  const drift=Math.hypot(x-f.originX,y-f.originY)*ref;
+  if(lookFinger!==null){
+   f.originX=x;f.originY=y;f.velocity=null;buttonLook=null;return
+  }
+  if(buttonLook!==f){
+   if(buttonLook&&s.timeStamp-buttonLook.lastDrag<105){
+    f.originX=x;f.originY=y;f.velocity=null;return
+   }
+   if(drift<(buttonLook?6:2.2))return;
+   buttonLook=f
+  }
+  f.lastDrag=s.timeStamp
+ }
+ // Coalesced samples sometimes share one timestamp. Never treat those as a 1ms flick.
+ const ms=elapsed>=2?Math.min(elapsed,42):(f.interval||8.33);
+ if(elapsed>=3&&elapsed<=24)f.interval=ms;
+ const speed=Math.min(2.8,len*ref/ms);
+ f.velocity=f.velocity==null?speed:f.velocity+(speed-f.velocity)*(1-Math.exp(-ms/23));
  const g=game,zoom=g.aim;
- const curve=pref.steadyTurn?1:.87+.13*clamp(f.velocity/.49,0,1)+.56*clamp((f.velocity-.6)/1.25,0,1)*(1-.68*zoom);
+ const fast=clamp((f.velocity-.55)/1.43,0,1);
+ const curve=pref.steadyTurn?1:.89+.11*clamp(f.velocity/.46,0,1)+.52*fast*fast*(3-2*fast)*(1-.83*zoom);
  const lens=(pref.mobileAds??pref.adsSens??60)/100*(pref.gun===2?.61:pref.gun===1?1.08:1);
- const slow=(g.aimSlow??1)+(1-(g.aimSlow??1))*clamp((f.velocity-.33)/.64,0,1);
- const gain=.000113*(pref.mobileSens??pref.sens)*ref*curve*(1+zoom*(lens-1))*(fire?(pref.fireSens??95)/100:1)*slow;
+ const slow=(g.aimSlow??1)+(1-(g.aimSlow??1))*clamp((f.velocity-.28)/.55,0,1);
+ // Match turn response to the actual change in perspective during the zoom.
+ const wide=Math.tan(75*pi/360),tight=Math.tan(g.gun.zoom*pi/360);
+ const fraction=zoom<=0?0:zoom>=1?1:(wide-Math.tan((75+(g.gun.zoom-75)*zoom)*pi/360))/(wide-tight);
+ const gain=.000113*(pref.mobileSens??pref.sens)*ref*curve*(1+fraction*(lens-1))*(fire?(pref.fireSens??95)/100:1)*slow;
  const pitchDelta=dy*gain*.87;
  g.yaw=wrap(g.yaw+dx*gain);g.pitch=clamp(g.pitch-pitchDelta,-1.35,1.35);
- // Manual recoil compensation consumes the outstanding automatic return.
  if(pitchDelta>0)g.breath=Math.max(0,g.breath-pitchDelta);
  g.swayX=clamp(g.swayX-dx*ref*.000095,-.011,.011);g.swayY=clamp(g.swayY+dy*ref*.00007,-.008,.008)
 }
@@ -388,7 +411,6 @@ window.addEventListener('pointermove',e=>{
  const f=fingers.get(e.pointerId);if(!f||state!=='playing'||!touch)return;
  if(f.type==='stick'){const [x,y]=localPoint(e);return stickMove(x,y,f)}
  if(f.type==='left'||f.type==='action')return;
- if(f.type!=='look'&&lookFinger!==null){[f.x,f.y]=localPoint(e);f.t=e.timeStamp;return}
  const samples=e.getCoalescedEvents?.();
  if(samples?.length)for(const s of samples)turnSample(f,s);else turnSample(f,e)
 },{passive:true});
@@ -397,6 +419,7 @@ function liftThumb(e){
  const up=e.type==='pointerup';
  fingers.delete(e.pointerId);f.el.classList.remove('pressed');
  if(f.type==='look')lookFinger=null;
+ if(buttonLook===f)buttonLook=null;
  if(f.type==='stick'){
   motionFinger=null;game.sprintPush=false;
   setSprint(up&&f.arm&&game.lockTime>=.16&&!ads&&!fire&&!game.crouched&&!game.action);
@@ -420,14 +443,14 @@ function mobileMotor(g,dt){
  else g.lockTime=0;
  if(g.runLocked&&(ads||fire||g.action||g.crouched))setSprint(false)
 }
-function drawThumbs(){
+function drawThumbs(box){
  const g=game;
  padNode.classList.toggle('boost',!!g.sprinting);
  padNode.classList.toggle('primed',g.lockTime>=.16);
  keyEl.aim.classList.toggle('latched',ads);
  keyEl.fire.classList.toggle('dry',!g.ammo);
  keyEl.fire.classList.toggle('hitSignal',g.hit>.05);
- syncActionIcons()
+ syncActionIcons(box)
 }
 
 // Fractions of the safe playfield survive toolbar and viewport changes.
@@ -508,8 +531,8 @@ function dropButton(e){
 }
 for(const type of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,dropButton,true);
 
-function syncActionIcons(){
- const q=keyEl.use,d=keyEl.duck,box=game.action?null:near();
+function syncActionIcons(box){
+ const q=keyEl.use,d=keyEl.duck;
  setGlyph(keyEl.aim,'aim',ads?'收镜':'开镜');setGlyph(d,game.crouched?'stand':'duck',game.crouched?'站立':'蹲下');
  setGlyph(q,game.action?'cancel':'use',game.action?'取消':box?.vault?'开锁':'搜索');
  q.classList.toggle('ready',!!box&&!game.action);q.classList.toggle('cancel',!!game.action);

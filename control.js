@@ -27,7 +27,15 @@ function travel(g,dt){
  g.swayX*=damp;g.swayY*=damp;g.land*=Math.exp(-dt*12);g.jumpOffset=g.land+.007*g.vy;
  let speed=g.speed*(g.crouched?2.22:sprint?7.8:ads?2.54:4.85)*(g.action?.kind==='med'?.6:1);
  let f=speed/Math.max(len,1),dx=f*(b*Math.sin(g.yaw)+a*Math.cos(g.yaw)),dz=f*(a*Math.sin(g.yaw)-b*Math.cos(g.yaw));
- let brake=dx*g.vx+dz*g.vz<0;let follow=1-Math.exp(-dt*(g.standing?(touch?(len?(brake?43:29):46):(len?22:30)):10));g.vx+=(dx-g.vx)*follow;g.vz+=(dz-g.vz)*follow;
+ // Carry ground velocity through a thumb turn in the player's frame of reference.
+ if(touch){
+  const angle=wrap(g.yaw-(g.moveYaw??g.yaw));g.moveYaw=g.yaw;
+  if(g.standing&&len>.06&&Math.abs(angle)>.00001){
+   const co=Math.cos(angle*.87),si=Math.sin(angle*.87),vx=g.vx;
+   g.vx=co*vx-si*g.vz;g.vz=si*vx+co*g.vz
+  }
+ }
+ let brake=dx*g.vx+dz*g.vz<0;let follow=1-Math.exp(-dt*(g.standing?(touch?(len?(brake?56:36):58):(len?22:30)):10));g.vx+=(dx-g.vx)*follow;g.vz+=(dz-g.vz)*follow;
  let oldX=g.x,oldZ=g.z;
  for(let n=Math.max(1,Math.ceil(dt/.015)),i=0;i<n;i++){
  let t=dt/n,old=g.height;g.vy-=18*t;g.height+=g.vy*t;
@@ -272,7 +280,9 @@ function updateEnemy(e,dt){
  e.stance+=((atCover||e.reloadT>0&&run<.1?1:0)-e.stance)*(1-Math.exp(-dt*9));
  e.aimPose+=((e.alert&&e.task!=='cover'&&!e.reloadT?1:0)-e.aimPose)*(1-Math.exp(-dt*8));
  e.aimPitch=e.last?clamp(Math.atan2(enemyEye(e)-e.last.y-.17,dist(e,e.last)),-.46,.42):0;
- guardAttack(e,g,Math.max(.1,dist(e,g)));poseRanger(e,run,dt)
+ guardAttack(e,g,Math.max(.1,dist(e,g)));
+ if(touch){e.poseDelta=(e.poseDelta||0)+dt}
+ else poseRanger(e,run,dt)
 }
 
 function abortAction(g){if(g.action){g.action=null;tone(205,.1,.08,100)}}
@@ -323,7 +333,9 @@ function thumbAssist(g,dt){
 function thumbKick(g,kick){
  const series=g.t-(g.lastShotTime??-3)<.235?(g.recoilBurst||0)+1:1;g.lastShotTime=g.t;g.recoilBurst=series;
  const climb=kick*(.72+Math.min(5,series-1)*.043);
- g.pitch=clamp(g.pitch+climb,-1.35,1.35);g.breath+=climb*.78;
+ // Give immediate feedback, then deliver the remaining impulse across frames.
+ g.pitch=clamp(g.pitch+climb*.29,-1.35,1.35);
+ g.pendingPitch=(g.pendingPitch||0)+climb*.71;g.breath+=climb*.29*.78;
  const drift=[-.08,.15,.22,.1,-.15,-.21,-.12,.09][(series-1)%8];
- g.yaw=wrap(g.yaw+kick*drift);g.recoil=Math.min(1.15,g.recoil+.75)
+ g.pendingYaw=(g.pendingYaw||0)+kick*drift;g.recoil=Math.min(1.15,g.recoil+.75)
 }

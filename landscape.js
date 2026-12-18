@@ -1067,7 +1067,7 @@ const lan=(()=>{
   let stopped=false,closing=false,arrival=null,my=null,queryAt=0,since=Date.now(),lastNotice=0,lastJoin=0,roomTopic='',waiting=false;
   const routes=new Map(),knocking=new Set();
   function publish(c,topic,obj,reliable=false){
-   if(!c?.up||!c.conn.connected)return;
+   if(!c?.up||!c.conn.connected||c.socket?.readyState!==1)return;
    const data=JSON.stringify(obj);
    if(data.length<=30000)c.conn.publish(topic,data,{qos:reliable?1:0,retain:false})
   }
@@ -1350,9 +1350,9 @@ const lan=(()=>{
    listRooms();pump(true)
   }
   function subscribe(c,topic,done){
-   if(!current(c))return;
+   if(!current(c)||c.socket?.readyState!==1)return;
    clearTimeout(c.subscription);
-   c.subscription=setTimeout(()=>retry(c,'subscribe timeout'),6500);
+   c.subscription=setTimeout(()=>retry(c,'subscribe timeout'),9500);
    c.conn.subscribe(topic,{qos:1},(error,items)=>{
     if(!current(c))return;
     clearTimeout(c.subscription);
@@ -1381,7 +1381,7 @@ const lan=(()=>{
    const conn=c.conn=window.mqtt.connect(url,{clientId:'bw'+token().slice(0,19),protocolVersion:4,keepalive:15,
     reconnectPeriod:0,connectTimeout:index===1?22000:16000,resubscribe:false,queueQoSZero:false,clean:true,manualConnect:true,
     createWebsocket:(target,protocols)=>{
-     const socket=new WebSocket(target,protocols);
+     const socket=c.socket=new WebSocket(target,protocols);
      socket.addEventListener('open',()=>{if(current(c))trace(c,'ws open')});
      socket.addEventListener('close',e=>trace(c,c.retired?'local close':'ws close',String(e.code)));
      return socket
@@ -1427,9 +1427,10 @@ const lan=(()=>{
    lastSweep=t;
    const quiet=arrival&&[...arrival.peers.values()].some(p=>!p.away&&(t-p.last>1650||t-p.lastEcho>2200));
    each(c=>{
+    if(c.socket?.readyState>=2){retry(c,'socket closing',true);return}
     if(!c.test){
      if(t-c.lastOK>(quiet?1600:18000))probe(c);
-    }else if(t-c.sent>2100){
+    }else if(t-c.sent>(c.healthy||quiet?2100:5200)){
      retry(c,'inbox timeout',c.healthy)
     }else if(t-c.sent>800&&!c.repeated){
      c.repeated=true;publish(c,root+'in/'+my.id,{check:c.test})
@@ -1445,6 +1446,7 @@ const lan=(()=>{
    switchedAt=t;trace(null,reason);
    for(const c of bus.values()){
     if(c.retired)connect(c.index);
+    else if(c.socket?.readyState>=2)retry(c,'socket closing',true);
     else if(c.up){
      if(reason==='foreground'||!c.test||t-c.sent>600)c.test=null;
      probe(c)

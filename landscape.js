@@ -161,6 +161,7 @@ function launchAction(){
 function continueAction(){
  if(waitingTurn)return;
  if(contextLost)return pauseMenu();
+ gyro.arm();
  if(touch){askLandscape();if(innerHeight>innerWidth&&!manualTurn){awaitTurn('resume');return}}
  unpauseField()
 }
@@ -414,14 +415,18 @@ const gyro=(()=>{
   const step=pi/180*dt;
   adjustView(game,dx*step,dy*step)
  }
- function restore(){stop();biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
+ function restore(){
+  stop();message='';retry=false;Object.assign(pref,defaults);pref.gyroBias=[0,0];syncBias()
+ }
+ function syncBias(){[biasX,biasY]=pref.gyroBias??defaults.gyroBias}
  window.addEventListener('pagehide',stop);
  window.addEventListener('pageshow',()=>{if(!retry)connect()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(preview())open()});
- return {defaults,stop,open,select,calibrate,restore,arm,play(){connect()}}
+ return {defaults,stop,open,select,calibrate,restore,syncBias,arm,play(){connect()}}
 })();
 
-function phoneSettings(){
+const recommendedTouch=Object.freeze({mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false,zoomTiming:'gradual'});
+function phoneSettings(tuneIndex=pref.gun,undo=null){
  const choice=(id,name,values,selected)=>'<div class="prefLine"><span>'+name+'</span><div class="keyChoices">'+values.map(([key,caption])=>'<button data-tune="'+id+'" data-val="'+key+'" aria-pressed="'+(key===selected)+'">'+caption+'</button>').join('')+'</div></div>';
  const slide=(key,label,value,min=10,max=100,step=1)=>'<label class="prefLine"><span>'+label+'</span><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" id="'+key+'" data-slider value="'+value+'"><b>'+value+'</b></label>';
  const controls=choice('aimMode','开镜方式',[['tap','点按'],['hold','按住'],['mix','混合']],aimMode())+
@@ -440,7 +445,6 @@ function phoneSettings(){
   slide('gyroAds','开镜灵敏度',pref.gyroAds??gyro.defaults.gyroAds,25,400,5)+
   slide('gyroFire','开火倍率 %',pref.gyroFire??100,40,200,5)+slide('gyroVert','垂直倍率 %',pref.gyroVert??100,40,200,5)+
   choice('gyroFlipX','左右方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipX)+choice('gyroFlipY','上下方向',[[false,'正常'],[true,'反向']],!!pref.gyroFlipY);
- let tuneIndex=pref.gun;
  const tracking=()=>{
   const t=gunTune(tuneIndex);
   return choice('tuneIndex','枪械',guns.map((g,i)=>[i,g.name]),tuneIndex)+
@@ -455,8 +459,40 @@ function phoneSettings(){
  const tuneFields={tuneTouch:'touch',tuneMotion:'motion',tunePull:'pull',tuneTilt:'tilt'};
 
  const tabs=['操作方式','灵敏度','界面与声音','陀螺仪','跟枪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','渐进随视野缩放变速，即时按下就变速，后段在快开完镜时变速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','默认仅开镜时启用。手指转身，轻转手机跟枪，下压控枪。狙击镜自动减速。','仅调整所选枪械。推荐滑动压枪 110%，体感压枪 115%。压枪倍率只影响开镜射击时的上下控制。'];
- show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion,tracking()].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
+ show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion,tracking()].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('restoreAim','一键恢复推荐','alt')+btn('ok','完成')+'</div></div>');
  const menu=$('padMenu');let tab=0;
+ const recommend=$('restoreAim');
+ function paintRestore(){
+  recommend.textContent=undo?'已恢复 · 撤销':'一键恢复推荐';
+  recommend.title=undo?'撤销刚才的推荐设置':'恢复触控灵敏度、陀螺仪和全部枪械跟枪设置';
+  recommend.classList.toggle('canUndo',!!undo)
+ }
+ paintRestore();
+ function clearUndo(){
+  if(undo){undo=null;paintRestore()}
+ }
+ function restoreAim(){
+  // Keep a snapshot of just the affected keys so undo cannot rewind progress or layout.
+  const keys=[...Object.keys(recommendedTouch),...Object.keys(gyro.defaults),'aimTuning'];
+  const snapshot=undo?null:JSON.parse(JSON.stringify(Object.fromEntries(keys.map(k=>[k,pref[k]]))));
+  gyro.restore();
+  if(undo){
+   for(const k of keys){
+    if(Object.hasOwn(undo,k))pref[k]=undo[k];else delete pref[k]
+   }
+   gyro.syncBias()
+  }else{
+   Object.assign(pref,recommendedTouch);
+   pref.aimTuning=guns.map(()=>({...defaultTune}))
+  }
+  save();
+  phoneSettings(tuneIndex,snapshot);
+  $('padMenu').querySelector('[data-tab="'+tab+'"]').click();
+  const title=$('dialogTitle');
+  title.setAttribute('role','status');
+  title.textContent=undo?'已撤销推荐设置':'已恢复陀螺仪和全部枪械';
+  setTimeout(()=>{if(title.isConnected)title.textContent='触控设置'},2800)
+ }
  function switchTab(i){
   tab=i;menu.querySelectorAll('[data-tab]').forEach((a,n)=>a.setAttribute('aria-pressed',String(i===n)));
   menu.querySelectorAll('.prefSet').forEach((a,n)=>a.hidden=i!==n);$('panel').scrollTop=0;
@@ -468,8 +504,10 @@ function phoneSettings(){
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.tab!=null)return switchTab(+b.dataset.tab);
   if(b.id==='ok')return back();if(b.id==='moveKeys')return openLayout();
-  if(b.id==='gyroTest')return gyro.calibrate();
+  if(b.id==='restoreAim')return restoreAim();
+  if(b.id==='gyroTest'){clearUndo();return gyro.calibrate()}
   if(b.id==='openTune')return switchTab(4);
+  if((tab===1||tab===3||tab===4)&&b.dataset.tune!=='tuneIndex')clearUndo();
   if(tab===4){
    if(b.dataset.tune==='tuneIndex')tuneIndex=Number(b.dataset.val);
    else if(b.dataset.tune==='filter')changeTune({filter:b.dataset.val});
@@ -479,7 +517,7 @@ function phoneSettings(){
   }
   if(b.id==='restoreTab'){
    if(tab===3)gyro.restore();
-   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},{mobileSens:50,mobileAds:60,fireSens:95,steadyTurn:false,zoomTiming:'gradual'},{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}},gyro.defaults][tab];
+   const init=[{aimMode:'mix',quickADS:false,fixedPad:false,lockRun:false,noAssist:false,leftShot:true},recommendedTouch,{hudSize:100,hudAlpha:85,vol:55,muted:false,thumbLayout:{}},gyro.defaults][tab];
    Object.assign(pref,init);save();labels();refreshControls();syncLayout();phoneSettings();$('padMenu').querySelector('[data-tab="'+tab+'"]').click();return
   }
   if(!b.dataset.tune)return;
@@ -489,6 +527,7 @@ function phoneSettings(){
  };
  menu.oninput=e=>{
   const a=e.target;if(!a.hasAttribute('data-slider'))return;
+  if(tab===1||tab===3||tab===4)clearUndo();
   if(tab===4&&tuneFields[a.id]){a.nextElementSibling.textContent=a.value;changeTune({[tuneFields[a.id]]:Number(a.value)});return}
   pref[a.id]=Number(a.value);a.nextElementSibling.textContent=a.value;
   if(a.id==='vol'){pref.muted=false;save();labels()}else{save();if(a.id.startsWith('hud')){refreshControls();syncLayout()}}

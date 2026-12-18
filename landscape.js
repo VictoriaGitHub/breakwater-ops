@@ -96,7 +96,7 @@ function fullChanged(){
  const inside=!!fullNode();
  if(!inside){
   autoFull=false;orientationOwned=false;
-  if(!intentionalExit&&hadFull&&state==='playing'&&touch){clearInput();pause()}
+  if(!intentionalExit&&hadFull&&state==='playing'&&touch&&!lan.focusLost()){clearInput();pause()}
  }
  intentionalExit=false;hadFull=inside;syncFull();queueScreen()
 }
@@ -816,7 +816,8 @@ deviceUI();window.onresize=null;checkScreen();requestAnimationFrame(loop);
 
 // Online rooms live only while the host is connected. No account or device ID.
 const lan=(()=>{
- const max=8,version='20.0.1';
+ const max=8,version='21.0.1';
+ const log=[];
  let room=null,selection='pve',isOpen=true,net=null;
  const label=m=>m==='pve'?'PvE · 协同清剿':'PvP · 自由对战';
 
@@ -900,6 +901,8 @@ const lan=(()=>{
   if(!validId(m.who)||!r.slots.some(s=>s.id===m.who))return;
   const actor=name(m.who);
   let text='';
+  if(m.kind==='away')text=actor+' 切到后台';
+  if(m.kind==='returned')text=actor+' 返回对局';
   if(m.kind==='lost')text=actor+' 暂时掉线';
   if(m.kind==='back')text=actor+' 已重连';
   if(m.kind==='left')text=actor+' 已离开';
@@ -1014,13 +1017,14 @@ const lan=(()=>{
   r.timer=setInterval(()=>{
    if(room!==r)return;
    const now=performance.now();
-   if(!r.connected&&now-r.last>23000)return leave(host?'联机服务暂时不可用，请重试':'未找到可加入的房间，请核对房号、版本和网络');
+   if(r.sleepAt)return;
+   if(!r.connected&&now-r.last>32000)return leave(host?'联机服务暂时不可用，请重试':'未找到可加入的房间，请核对房号、版本和网络');
    if(!r.connected)return;
    if(r.stage==='room'&&$('netSlots')&&r.disconnected===net.ready){
     r.disconnected=!net.ready;refresh()
    }
    if(!r.host&&r.id>=0&&!r.slots.length&&now-r.joinAt>13000)return leave('入房未完成，请重新加入');
-   if(room===r&&r.stage==='load'&&now-r.loadingAt>75000)leave('部署超时，请重新组队')
+   if(room===r&&r.stage==='load'&&now-r.loadingAt>100000)leave('部署超时，请重新组队')
   },800);
   try{await net.enter(r)}catch{if(room===r)leave('连接失败，请检查网络后重试')}
  }
@@ -1047,7 +1051,7 @@ const lan=(()=>{
  // The lobby uses short-lived public announcements. Frames and SDP use per-peer
  // ephemeral keys, with RTC data channels preferred for high-frequency input.
  function network(){
-  const root='breakwater-ops/v20-1/',lobbyTopic=root+'rooms',bus=new Map(),list=new Map();
+  const root='breakwater-ops/v21-1/',lobbyTopic=root+'rooms',bus=new Map(),list=new Map();
   const enc=new TextEncoder(),dec=new TextDecoder(),sub=crypto.subtle;
   const b64=v=>btoa(String.fromCharCode(...new Uint8Array(v)));
   const raw=v=>Uint8Array.from(atob(v),c=>c.charCodeAt(0));
@@ -1074,7 +1078,7 @@ const lan=(()=>{
   }
   function announce(remove=false,only){
    const r=arrival;if(!r?.host||!r.connected||!my)return;
-   const active=!remove&&r.stage==='room'&&r.public&&r.slots.length<max;
+   const active=!remove&&r.stage==='room'&&!r.sleepAt&&r.public&&r.slots.length<max;
    if(!active&&!r.listed)return;
    r.listed=active;lastNotice=Date.now();
    const data={v:version,id:my.id,code:r.code,mode:r.mode,n:active?r.slots.length:0};
@@ -1091,7 +1095,7 @@ const lan=(()=>{
    if(typeof pub!=='string'||pub.length!==88||!idOK(id)||id===my.id||await digest(pub)!==id)throw Error('invalid identity');
    const key=await sub.importKey('raw',raw(pub),{name:'ECDH',namedCurve:'P-256'},false,[]);
    const aes=await sub.deriveKey({name:'ECDH',public:key},my.priv,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-   return {tag:id,pub,aes,c,last:performance.now(),out:0,incoming:0,queued:Promise.resolve(),slow:0,epoch:0,attempts:0,nextRTC:Infinity,cmd:0,applied:0,hold:new Map(),pending:new Map(),fx:0,maxFx:0,seen:new Set(),shots:new Map(),probed:-2000,directAt:-5000}
+   return {tag:id,pub,aes,c,last:performance.now(),out:0,incoming:0,queued:Promise.resolve(),slow:0,epoch:0,attempts:0,nextRTC:Infinity,cmd:0,applied:0,hold:new Map(),pending:new Map(),fx:0,maxFx:0,seen:new Set(),shots:new Map(),probed:-2000,directAt:-5000,lastEcho:performance.now()}
   }
   function knock(c){
    const r=arrival;
@@ -1128,18 +1132,18 @@ const lan=(()=>{
   function direct(p){
    return p.ch?.readyState==='open'&&!['failed','disconnected','closed'].includes(p.pc?.iceConnectionState)&&performance.now()-(p.directAt||0)<2400
   }
-  function wire(p,packet,backup=false){
+  function wire(p,packet,backup=false,only=null){
    if(stopped||!my)return;
    const {m}=packet,fast=motion(m);
    const ch=fast?p.motion:p.ch;
    const rawText=JSON.stringify(packet);
-   if(m.k!=='signal'&&ch?.readyState==='open'&&(direct(p)||m.k==='pulse'||m.k==='echo'||!route(p))){
+   if(!only&&m.k!=='signal'&&ch?.readyState==='open'&&(backup||direct(p)||m.k==='pulse'||m.k==='echo'||!route(p))){
     try{
      if(ch.bufferedAmount<(fast?14000:64000)){ch.send(rawText);if(!backup)return}
      else if(fast)return
     }catch{}
    }
-   const c=route(p);if(!c)return;
+   const c=only||route(p);if(!c)return;
    // Don't replay buffered positions into a congested phone connection.
    if(fast&&((c.conn.stream?.socket?.bufferedAmount||0)>32000||p.encoding))return;
    if(fast)p.encoding=true;
@@ -1157,6 +1161,7 @@ const lan=(()=>{
    if(stopped||!my||closing&&m.k!=='bye')return;
    const t=performance.now(),packet={at:Date.now(),m};
    if(motion(m)){
+    if(p.away||sleeping)return;
     if(!direct(p)){
      const interval=m.k==='world'?(p.rtt>450?110:76):(p.rtt>450?85:57);
      if(t-p.slow<interval&&p.lastPause===m.pause)return;
@@ -1172,7 +1177,7 @@ const lan=(()=>{
     packet.cmd=++p.cmd;packet.m=JSON.parse(JSON.stringify(m));
     p.pending.set(packet.cmd,{packet,t,tries:0})
    }
-   wire(p,packet,m.k==='bye')
+   wire(p,packet,m.k==='bye'||m.k==='presence')
   }
   function acknowledge(p,cmd,fx){wire(p,{at:Date.now(),m:{k:'ack',cmd,fx}})}
   function acceptPacket(p,packet,via){
@@ -1181,24 +1186,32 @@ const lan=(()=>{
    const {m,cmd,fx,frame}=packet,t=performance.now(),delay=Date.now()-packet.at;
    p.floor=Math.min(p.floor??delay,delay);
    if(!cmd&&m.k!=='bye'&&delay-p.floor>1500)return;
-   if(via){if(!p.c?.up||p.c===via||t-p.last>1200||p.lost)p.c=via}
-   else p.directAt=t;
+   if(via&&!p.c?.up)p.c=via;
+   if(!via&&m.k==='echo')p.directAt=t;
    if(!r.host)r.last=t;
    p.last=t;
-   if(p.lost)recovered(r,p);
+   if(p.lost&&t-p.lastEcho<3000)recovered(r,p);
    if(m.k==='ack'){
     if(Number.isSafeInteger(m.cmd)&&m.cmd<=p.cmd)for(const n of p.pending.keys())if(n<=m.cmd)p.pending.delete(n);
     if(Number.isSafeInteger(m.fx))p.shots.delete(m.fx);
     return
    }
    if(m.k==='pulse'){
-    if(!Number.isFinite(m.ts)||t-(p.echoAt||-1000)<180)return;
-    p.echoAt=t;wire(p,{at:Date.now(),m:{k:'echo',ts:m.ts}},!!via&&!direct(p)&&t-(p.directAt||0)>2400&&p.ch?.readyState==='open');return
+    if(!Number.isFinite(m.ts))return;
+    // Prove the return path on the same transport, including one-way failures.
+    const previous=via?p.echoTimes?.[via.index]:p.echoAt;
+    if(t-(previous??-1000)<120)return;
+    if(via){p.echoTimes??=[];p.echoTimes[via.index]=t}else p.echoAt=t;
+    wire(p,{at:Date.now(),m:{k:'echo',ts:m.ts}},false,via);return
    }
    if(m.k==='echo'){
     const dt=t-m.ts;
-    if(Number.isFinite(dt)&&dt>=0&&dt<4000&&m.ts===p.pulseAt){
-     p.rtt=p.rtt==null?dt:p.rtt*.65+dt*.35;p.pulseAt=-1
+    if(Number.isFinite(dt)&&dt>=0&&dt<4000&&p.probes?.has(m.ts)&&m.ts>(p.confirmed??-1)){
+     p.confirmed=m.ts;
+     if(via)p.c=via;
+     if(p.lost)recovered(r,p);
+     p.rtt=p.rtt==null?dt:p.rtt*.65+dt*.35;
+     p.lastEcho=t;p.checkUntil=0
     }
     return
    }
@@ -1225,14 +1238,28 @@ const lan=(()=>{
   function service(r,p,t,urgent=false){
    if(room!==r||!r.connected)return;
    const gap=t-p.last;
-   if(gap>(r.host&&!r.slots.some(s=>s.id===p.num)?16000:45000)){
-    if(r.host)drop(r,p.num);else leave('连接中断超过 45 秒，请重新加入');
+   if(p.away&&Date.now()-p.awayAt<90000){
+    // Both phones may have slept. Neither can wait for the other's wake
+    // message before retransmitting its own outstanding ordered commands.
+    if(p.pending.size&&(urgent||t-(p.lastWakeTry??-2000)>1600)){
+     p.lastWakeTry=t;
+     if([...p.pending.values()].some(j=>j.packet.m.k==='presence'&&!j.packet.m.away)){
+      for(const j of p.pending.values())wire(p,j.packet,true)
+     }
+    }
     return
    }
-   if(gap>3200&&!p.lost)stalled(r,p);
-   if(urgent||t-p.probed>(gap>1800?750:1350)){
-    p.probed=p.pulseAt=t;
-    wire(p,{at:Date.now(),m:{k:'pulse',ts:t}},urgent||gap>1650||p.ch?.readyState==='open'&&!direct(p))
+   if(p.away||Math.max(gap,t-p.lastEcho)>(r.host&&!r.slots.some(s=>s.id===p.num)?16000:45000)&&t>(p.grace||0)){
+    if(r.host)drop(r,p.num);else leave(p.away?'房主已离开超过 90 秒':'连接中断超过 45 秒，请重新加入');
+    return
+   }
+   const noEcho=t-p.lastEcho>1950;
+   if((gap>3200||t-p.lastEcho>4500)&&!p.lost&&t>(p.resumeUntil||0))stalled(r,p);
+   if(urgent||t-p.probed>(gap>1500||noEcho?650:1100)){
+    p.probed=t;p.probes??=new Set();
+    for(const n of p.probes)if(t-n>4100)p.probes.delete(n);
+    p.probes.add(t);
+    wire(p,{at:Date.now(),m:{k:'pulse',ts:t}},urgent||gap>1450||noEcho||p.checkUntil>t||p.ch?.readyState==='open'&&!direct(p))
    }
    const retry=Math.min(1400,Math.max(380,(p.rtt||230)*1.65));
    for(const job of p.pending.values()){
@@ -1242,25 +1269,25 @@ const lan=(()=>{
    for(const [id,job] of p.shots){
     if(t-job.t>650||p.lost)p.shots.delete(id);
     else if(!job.tried&&t-job.t>Math.min(340,Math.max(110,(p.rtt||185)*1.2))){
-     job.tried=true;wire(p,job.packet)
+     job.tried=true;wire(p,job.packet,true)
     }
    }
    if(r.host&&r.slots.some(s=>s.id===p.num)&&!p.lost&&!direct(p)&&t>p.nextRTC&&p.attempts<4)startRTC(r,p)
   }
   function pump(urgent=false){
-   const r=arrival;if(!r||room!==r||closing)return;
+   if(closing||sleeping)return;
    const t=performance.now();
+   watchLinks(t);
+   const r=arrival;if(!r||room!==r)return;
    for(const p of r.peers.values())service(r,p,t,urgent)
   }
   const tick=setInterval(pump,120);
-  const wake=()=>{if(!document.hidden&&!closing){pump(true);if(!arrival)find()}};
-  window.addEventListener('online',wake);
-  document.addEventListener('visibilitychange',wake);
   function channel(p,packet){acceptPacket(p,packet,null)}
 
   function dispatch(p,m){
    const r=arrival;if(!r||room!==r||!m||typeof m.k!=='string'||r.peers.get(p.num)!==p)return;
    if(m.k==='bye')return drop(r,p.num);
+   if(m.k==='presence')return peerState(r,p,m);
    if(m.k==='signal')return signal(r,p,m).catch(()=>{if(p.epoch===m.epoch)unlink(r,p)});
    const before=r.slots.length;
    receive(r,p.num,m);
@@ -1289,42 +1316,171 @@ const lan=(()=>{
     acceptPacket(p,message,c)
    }).catch(()=>{})
   }
+
+  // Socket.OPEN is not proof of reachability after the phone changes radios.
+  // Test each subscription independently through our own ephemeral inbox.
+  const endpoints=['wss://broker.emqx.io:8084/mqtt','wss://test.mosquitto.org:8081/mqtt'];
+  let sleeping=false,offline=false,switchedAt=-5000,lastSweep=-5000,changeTimer=0;
+  const current=c=>bus.get(c.url)===c&&!c.retired&&!closing;
+  function trace(c,action,detail=''){
+   const entry={at:Date.now(),route:c?c.index===0?'EMQX':'Mosquitto':'page',action,detail,
+    elapsed:c?Math.round(performance.now()-c.started):0};
+   log.push(entry);if(log.length>64)log.shift()
+  }
+  function probe(c){
+   if(!current(c)||!c.up||!my||sleeping||offline||c.test)return;
+   c.test=token();c.sent=performance.now();c.repeated=false;
+   publish(c,root+'in/'+my.id,{check:c.test})
+  }
+  function retire(c,why){
+   if(c.retired)return;
+   trace(c,'retire',why);c.up=false;c.retired=true;c.test=null;
+   clearTimeout(c.subscription);clearTimeout(c.retry);
+   // Dispose only this generation. Late close/suback events from it must
+   // never change the state of its successor or start another reconnect.
+   try{c.conn?.end(true)}catch{}
+  }
+  function retry(c,reason,fast=false){
+   if(!current(c))return;
+   retire(c,reason);
+   if(!sleeping&&!offline){
+    const delay=fast?80:Math.min(8500,620*2**Math.min(4,c.failures))+Math.random()*260;
+    c.retry=setTimeout(()=>{if(bus.get(c.url)===c)connect(c.index)},delay)
+   }
+   listRooms();pump(true)
+  }
   function subscribe(c,topic,done){
-   c.conn.subscribe(topic,{qos:1},(error,items)=>{if(!stopped&&!closing&&!error&&items.every(i=>i.qos!==128))done()})
+   if(!current(c))return;
+   clearTimeout(c.subscription);
+   c.subscription=setTimeout(()=>retry(c,'subscribe timeout'),6500);
+   c.conn.subscribe(topic,{qos:1},(error,items)=>{
+    if(!current(c))return;
+    clearTimeout(c.subscription);
+    if(error||!items?.length||items.some(i=>i.qos===128))return retry(c,'subscribe refused');
+    done()
+   })
   }
   function locate(c){
-   const r=arrival;if(!r||!my||!roomTopic||!c.up)return;
+   const r=arrival;if(!r||!my||!roomTopic||!c.up||!current(c))return;
    if(!r.host)return knock(c);
+   if(c.door===roomTopic)return;
+   c.door=roomTopic;
    subscribe(c,roomTopic,()=>{
-    if(stopped||closing||room!==r)return;
+    if(room!==r)return;
     if(!r.connected){r.connected=true;lounge()}
     announce(false,c)
    })
   }
-  function connect(url){
-   if(stopped||closing||bus.has(url))return;
-   const c={up:false};bus.set(url,c);
-   const conn=c.conn=window.mqtt.connect(url,{clientId:'bw'+token().slice(0,19),protocolVersion:4,keepalive:15,reconnectPeriod:1300,connectTimeout:10000,resubscribe:false,queueQoSZero:false,clean:true,manualConnect:true});
-   conn.on('error',()=>{});
+  function connect(index){
+   if(stopped||closing||sleeping||offline)return;
+   const url=endpoints[index],old=bus.get(url);
+   if(old&&!old.retired)return;
+   if(old)clearTimeout(old.retry);
+   const c={index,url,up:false,started:performance.now(),failures:old?(old.healthy?0:old.failures+1):0};
+   bus.set(url,c);trace(c,'connecting');
+   const conn=c.conn=window.mqtt.connect(url,{clientId:'bw'+token().slice(0,19),protocolVersion:4,keepalive:15,
+    reconnectPeriod:0,connectTimeout:index===1?22000:16000,resubscribe:false,queueQoSZero:false,clean:true,manualConnect:true,
+    createWebsocket:(target,protocols)=>{
+     const socket=new WebSocket(target,protocols);
+     socket.addEventListener('open',()=>{if(current(c))trace(c,'ws open')});
+     socket.addEventListener('close',e=>trace(c,c.retired?'local close':'ws close',String(e.code)));
+     return socket
+    }
+   });
+   conn.on('error',e=>{
+    if(!current(c))return;
+    c.error=/connack timeout/i.test(e.message)?'handshake timeout':/keepalive/i.test(e.message)?'keepalive timeout':'transport error';
+    trace(c,'mqtt error',c.error)
+   });
    conn.on('connect',async()=>{
-    my=await readyKeys;if(stopped)return;
+    my=await readyKeys;if(!current(c))return;
+    trace(c,'mqtt ready');
     subscribe(c,[lobbyTopic,root+'in/'+my.id],()=>{
-     c.up=true;listRooms();
+     c.up=true;c.lastOK=performance.now();listRooms();trace(c,'subscribed');probe(c);
      if(arrival){locate(c);pump(true)}else publish(c,lobbyTopic,{q:1})
     })
    });
-   conn.on('close',()=>{c.up=false;if(!closing){listRooms();pump(true)}});
+   conn.on('close',()=>retry(c,c.error||'socket closed'));
    conn.on('message',(topic,payload,packet)=>{
-    if(stopped||closing||payload.length>30000||packet.retain)return;
+    if(!current(c)||payload.length>30000||packet.retain||!my)return;
     try{
      const m=JSON.parse(dec.decode(payload));if(!m||typeof m!=='object')return;
      if(topic===lobbyTopic)browse(c,m);
      else if(topic===roomTopic)admit(c,m).catch(()=>{});
-     else if(topic===root+'in/'+my.id)inbox(c,m).catch(()=>{})
+     else if(topic===root+'in/'+my.id){
+      if(c.test&&m.check===c.test){
+       c.lastOK=performance.now();c.healthy=true;c.failures=0;c.test=null;
+       return
+      }
+      inbox(c,m).catch(()=>{})
+     }
     }catch{}
    });
-   conn.connect()
+   try{conn.connect()}catch{retry(c,'open failed')}
   }
+  function watchLinks(t){
+   if(sleeping||closing||t-lastSweep<220)return;
+   if(offline){
+    if(navigator.onLine===true)onlineNow();
+    return
+   }
+   lastSweep=t;
+   const quiet=arrival&&[...arrival.peers.values()].some(p=>!p.away&&(t-p.last>1650||t-p.lastEcho>2200));
+   each(c=>{
+    if(!c.test){
+     if(t-c.lastOK>(quiet?1600:18000))probe(c);
+    }else if(t-c.sent>2100){
+     retry(c,'inbox timeout',c.healthy)
+    }else if(t-c.sent>800&&!c.repeated){
+     c.repeated=true;publish(c,root+'in/'+my.id,{check:c.test})
+    }
+   })
+  }
+  function recheck(reason){
+   if(closing||sleeping)return;
+   if(offline&&navigator.onLine===true)offline=false;
+   if(offline)return;
+   const t=performance.now();
+   if(reason==='change'&&t-switchedAt<700)return;
+   switchedAt=t;trace(null,reason);
+   for(const c of bus.values()){
+    if(c.retired)connect(c.index);
+    else if(c.up){
+     if(reason==='foreground'||!c.test||t-c.sent>600)c.test=null;
+     probe(c)
+    }else if(c.index===0&&t-c.started>2000&&reason!=='foreground'&&![...bus.values()].some(b=>b.up)){
+     retry(c,'network changed during handshake',true)
+    }
+   }
+   if(!bus.has(endpoints[0]))connect(0);
+   if(!bus.has(endpoints[1])&&Date.now()-since>=1800)connect(1);
+   if(arrival){
+    for(const p of arrival.peers.values()){
+     p.checkUntil=t+1800;
+     p.attempts=0;
+     p.nextRTC=t+1800;
+     if(reason==='online'||reason==='foreground')p.directAt=-5000
+    }
+    pump(true);
+    if(arrival.host)announce();else if(!arrival.connected)knock()
+   }else{queryAt=0;find()}
+  }
+  function onChange(){
+   clearTimeout(changeTimer);
+   changeTimer=setTimeout(()=>recheck('change'),220)
+  }
+  function offlineNow(){offline=true;trace(null,'offline')}
+  function onlineNow(){offline=false;clearTimeout(changeTimer);recheck('online')}
+  function setRest(value){
+   if(closing||sleeping===value)return;sleeping=value;
+   if(value){trace(null,'background');return}
+   if(navigator.onLine!==false)offline=false;
+   recheck('foreground')
+  }
+  window.addEventListener('offline',offlineNow);
+  window.addEventListener('online',onlineNow);
+  navigator.connection?.addEventListener?.('change',onChange);
+
   async function enter(r){
    arrival=r;my=await readyKeys;if(room!==r||stopped)return;
    if(r.host)r.code=my.code;
@@ -1334,19 +1490,22 @@ const lan=(()=>{
   function forget(p){if(p)routes.delete(p.tag)}
   function close(){
    if(closing)return;closing=true;clearInterval(timer);clearInterval(tick);
-   window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake);
+   clearTimeout(changeTimer);clearTimeout(backupTimer);
+   window.removeEventListener('offline',offlineNow);window.removeEventListener('online',onlineNow);
+   navigator.connection?.removeEventListener?.('change',onChange);
    if(arrival){announce(true);for(const p of arrival.peers.values())sendOne(p,{k:'bye'})}
-   setTimeout(()=>{stopped=true;for(const c of bus.values())c.conn.end(true);bus.clear()},450)
+   setTimeout(()=>{stopped=true;for(const c of bus.values())retire(c,'exit');bus.clear()},450)
   }
   const timer=setInterval(()=>{
+   if(sleeping||offline)return;
    if(!arrival)listRooms();
    else if(arrival.host&&arrival.public&&arrival.stage==='room'&&Date.now()-lastNotice>7000)announce();
    else if(!arrival.host&&!arrival.connected&&Date.now()-lastJoin>2500)knock();
    if(!arrival&&!document.hidden&&Date.now()-queryAt>14000)find()
   },1000);
-  connect('wss://broker.emqx.io:8084/mqtt');
-  setTimeout(()=>{if(!closing)connect('wss://test.mosquitto.org:8081/mqtt')},1800);
-  return {channel,list,find,enter,close,send:sendOne,announce,forget,get ready(){return [...bus.values()].some(c=>c.up)},get slow(){return Date.now()-since>6000}}
+  connect(0);
+  const backupTimer=setTimeout(()=>connect(1),1800);
+  return {setRest,channel,list,find,enter,close,send:sendOne,announce,forget,get ready(){return [...bus.values()].some(c=>c.up)},get slow(){return Date.now()-since>6000}}
  }
 
 
@@ -1488,17 +1647,18 @@ const lan=(()=>{
   };
   refresh()
  }
- const canStart=r=>r.slots.length>=2&&r.slots.every(s=>s.ready&&!s.lost);
+ const canStart=r=>r.slots.length>=2&&r.slots.every(s=>s.ready&&!s.lost&&!s.away);
  function refresh(){
   const r=room;if(!$('netSlots')||r.stage!=='room')return;
   const me=r.slots.find(s=>s.id===r.id);if(!me)return;
   rosterNote(r);
   $('netCount').textContent=r.slots.length+' / '+max+' 人';
-  $('netSlots').innerHTML=r.slots.map(s=>'<div class="'+(s.id===r.id?'self':'')+'">'+slotTitle(s,r)+'<span>'+guns[s.gun].name+'</span><em>'+(s.lost?'重连':s.ready?'就绪':'等待')+'</em></div>').join('');
+  $('netSlots').innerHTML=r.slots.map(s=>'<div class="'+(s.id===r.id?'self':'')+'">'+slotTitle(s,r)+'<span>'+guns[s.gun].name+'</span><em>'+(s.away?'暂离':s.lost?'重连':s.ready?'就绪':'等待')+'</em></div>').join('');
   for(const b of $('netGuns').children)b.setAttribute('aria-pressed',String(+b.dataset.kit===me.gun));
   if($('addPeer'))$('addPeer').disabled=r.slots.length>=max;
   $('netGo').disabled=r.host?!canStart(r):!!r.peers.get(0)?.lost;
   if(!r.host)$('netGo').textContent=me.ready?'取消准备':'准备';
+  if(r.peers.get(0)?.away)return info('房主暂离，正在等待返回');
   if(r.peers.get(0)?.lost)return info('正在恢复连接，房间为你保留 45 秒');
   if(r.disconnected)return info('房间服务正在重连，已直连的玩家可继续游戏');
   if(r.roomNotice?.until>performance.now())return info(r.roomNotice.text);
@@ -1532,7 +1692,7 @@ const lan=(()=>{
    if(m.k==='again'&&r.stage==='over'){slot.again=true;return rematch()}
    if(r.stage!=='play')return;
    const a=r.actors.get(id);
-   if(!a||a.gone||a.hp<=0||a.life!==m.life||slot.paused||frozen())return;
+   if(!a||a.gone||a.hp<=0||a.life!==m.life||slot.paused||slot.away||frozen())return;
    if(m.k==='pos'||m.k==='shot')acceptInput(r,a,m);
    if(m.k==='med')heal(a)
   }else{
@@ -1590,7 +1750,7 @@ const lan=(()=>{
   if(r.host&&r.stage==='play')snapshot(true)
  }
  function frozen(){
-  const r=room;return r.stage!=='play'||(r.host?r.slots.some(s=>s.paused&&!s.lost):r.playersPaused||r.peers.get(0)?.lost||r.realign)
+  const r=room;return r.stage!=='play'||!!r.sleepAt||(r.host?r.slots.some(s=>s.paused&&!s.lost&&!s.away):r.playersPaused||r.peers.get(0)?.away||r.peers.get(0)?.lost||r.realign)
  }
 
  function switchGun(i){
@@ -2035,9 +2195,93 @@ const lan=(()=>{
    rect(u-22,v,44,4,'#021019cf');rect(u-22,v,.44*b.hp,4,ink)
   }
   if(r.stage==='play')drawFeed(c,w,h,txt,rect,r);
-  const note=r.stage==='load'?'等待全员完成部署':!r.host&&(r.peers.get(0)?.lost||r.realign)?'网络恢复中 · 保留席位 45 秒':frozen()?'有玩家暂停 · 等待继续':!a.hp?'复活倒计时  '+Math.ceil(a.revive-r.clock)+' 秒':a.spawn>r.clock?'出生保护 · 开火解除':'';
+  const note=r.peers.get(0)?.away?'房主暂离 · 等待返回':r.stage==='load'?'等待全员完成部署':!r.host&&(r.peers.get(0)?.lost||r.realign)?'网络恢复中 · 保留席位 45 秒':frozen()?'有玩家暂停 · 等待继续':!a.hp?'复活倒计时  '+Math.ceil(a.revive-r.clock)+' 秒':a.spawn>r.clock?'出生保护 · 开火解除':'';
   if(note){rect(w/2-114,h*.32-18,228,36,'#061826e6');txt(note,w/2,h*.32,15,gold,'center')}
  }
+
+
+ // Switching apps isn't a manual pause. The host owns the simulation clock.
+ // Keep the same keys, player and sequence numbers for a suspended document.
+ function clearMobile(){
+  clearInput();
+  if(game){game.quickWait=false;game.pendingYaw=game.pendingPitch=0}
+ }
+ function focusLost(){
+  if(!live()||!touch||state!=='playing')return false;
+  clearMobile();
+  if(!document.hidden&&!room.sleepAt)gyro.play();
+  return true
+ }
+ function presence(r,away){
+  if(r.id<0||!r.connected)return;
+  send({k:'presence',round:r.round,away,paused:state==='paused'})
+ }
+ function peerState(r,p,m){
+  if(typeof m.away!=='boolean')return;
+  const slot=r.slots.find(s=>s.id===p.num);if(!slot)return;
+  const changed=!!p.away!==m.away;
+  p.away=m.away;
+  if(m.away&&changed)p.awayAt=Date.now();
+  if(!m.away){p.awayAt=0;p.probed=-2000;p.shots.clear();p.resumeUntil=performance.now()+2500}
+  slot.away=m.away;
+  if(r.host){
+   if(r.stage==='room'){if(changed)roster();return}
+   if(m.round!==r.round)return;
+   slot.paused=!!m.paused;
+   if(r.stage==='play'){
+    if(changed)report(r,m.away?'away':'returned',p.num);
+    snapshot(true)
+   }
+  }else{
+   if(r.stage==='play'&&changed){
+    if(m.away)clearMobile();
+    else{
+     r.realign=true;
+     if(state==='playing'&&!r.sleepAt)gyro.play()
+    }
+   }
+   if(r.stage==='room')refresh()
+  }
+ }
+ function background(){
+  const r=room;if(!net)return;
+  if(r&&!r.sleepAt){
+   r.sleepAt=Date.now();
+   if(live())clearMobile();
+   if(r.host&&r.stage==='room')net.announce(true);
+   presence(r,true);
+   if(r.host&&r.stage==='play')snapshot(true)
+  }
+  net.setRest(true)
+ }
+ function foreground(){
+  if(document.hidden||!net)return;
+  const r=room;
+  if(!r?.sleepAt){net.setRest(false);return}
+  const elapsed=Date.now()-r.sleepAt,now=performance.now();
+  r.sleepAt=0;
+  if(elapsed>90000)return leave('后台停留超过 90 秒，请重新加入');
+  // Timers can fire before the first resumed socket packet.
+  if(!r.connected)r.last=now;
+  if(r.joinAt&&!r.slots.length)r.joinAt=now;
+  if(r.stage==='load')r.loadingAt=now;
+  for(const p of r.peers.values()){
+   p.grace=now+9000;p.resumeUntil=now+2500;p.shots.clear();p.probed=-2000;
+   p.floor=undefined
+  }
+  if(live()){
+   last=now;clearMobile();
+   if(!r.host&&r.stage==='play')r.realign=true
+  }
+  net.setRest(false);presence(r,false);
+  if(r.host&&r.stage==='play')snapshot(true);
+  if(state==='playing'){
+   if(contextLost)pause();
+   else{checkScreen();if(state==='playing')gyro.play()}
+  }
+  if(r.stage==='room')refresh()
+ }
+
 
  function boot(){
   $('lanButton').onclick=()=>home();
@@ -2048,10 +2292,16 @@ const lan=(()=>{
    const t=setInterval(()=>{if(window.gameReady&&$('loading').hidden){clearInterval(t);if(state==='lobby'&&(!dialog||dialog==='network')&&!room)joinView(code)}},200)
   }
   incoming();window.addEventListener('hashchange',incoming);
-  window.addEventListener('pagehide',()=>{if(room)leave();else if(net)dispose()});
-  window.addEventListener('pageshow',e=>{if(e.persisted&&dialog==='network'&&!room)home()})
+  document.addEventListener('visibilitychange',()=>document.hidden?background():foreground());
+  document.addEventListener('freeze',background);
+  document.addEventListener('resume',foreground);
+  window.addEventListener('pagehide',e=>{
+   if(e.persisted)return background();
+   if(room&&state!=='loading')leave();else if(net)dispose()
+  });
+  window.addEventListener('pageshow',e=>{if(e.persisted)foreground()})
  }
- return {boot,live,reviveInfo,leave,dispose,setup,loaded,step,shot,hurt,medic,canAct,drawActors,hud,icons,overlay,pauseLocal,pausedMenu,
+ return {boot,live,focusLost,diagnostics:()=>log.map(e=>({...e})),reviveInfo,leave,dispose,setup,loaded,step,shot,hurt,medic,canAct,drawActors,hud,icons,overlay,pauseLocal,pausedMenu,
   switchGun,gun:()=>live()?(game?.fieldGun!=null&&state!=='loading'?game.fieldGun:room.gun):(['playing','paused'].includes(state)?game?.fieldGun??pref.gun:pref.gun),has:()=>!!room,mode:()=>room?.mode,phase:()=>room?.stage}
 })();
 lan.boot();

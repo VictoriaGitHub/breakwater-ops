@@ -392,7 +392,7 @@ async function enterField(){
   if(renderer.getContext().isContextLost())throw new Error('Lost WebGL context');
   bootMeter.set(100,'部署完毕','行动开始');await bootMeter.paint();
   clearInput();last=performance.now();state='playing';bootMeter.hide();checkScreen();gyro.play();lan.loaded();
-  if(document.hidden||contextLost)pause();
+  if(document.hidden&&!lan.has()||contextLost)pause();
   tone(274,.3,.18,480);tone(628,.3,.12,628,.16)
  }catch(e){
   console.error(e);clearInput();if(document.pointerLockElement)document.exitPointerLock();
@@ -762,7 +762,7 @@ if(dialog)return;if(state==='lobby'){if(k==='Enter'&&document.activeElement.tagN
 if(state!=='playing')return;keys[k]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k))e.preventDefault();if(e.repeat)return;
 if(k==='KeyB'){if(!lan.live())showBag();return}if(k==='KeyE'){if(game.action?.kind==='use')abortAction(game);else act('use')}if(k==='KeyQ')act('med');if(k==='KeyR')act('reload');if(k==='KeyM')game.map=!game.map;if(k==='Space')jump();if(k==='KeyC')duck();if(k==='KeyF')abortAction(game)};
 onkeyup=e=>{keys[e.code]=false};
-window.addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+window.addEventListener('blur',()=>{if(!lan.focusLost())pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&!lan.has())pause()});
 document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement){locking=true;drag=null}else if(locking){locking=false;if(state==='playing')pause()}});
 $('play').oncontextmenu=e=>e.preventDefault();
 $('view').onpointerdown=e=>{if(state!=='playing')return;if(touch||e.pointerType==='touch'){if(!touch||drag)return;drag=[...localPoint(e),e.pointerId];$('view').setPointerCapture(e.pointerId);return}

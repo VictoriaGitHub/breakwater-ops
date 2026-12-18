@@ -335,7 +335,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 #layoutLabel{justify-self:center;padding:5px 10px;font-size:13px;text-shadow:0 1px 3px black;color:#fff}
 @media(max-width:710px){#layoutBar button{padding:5px 8px;font-size:12px}}
 @media(max-width:640px) and (orientation:portrait){.mobileMode #overlay #panel:has(#padMenu){height:auto;max-height:89dvh}}
-</style><meta name="bw-version" content="20.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style><style>#padMenu #gyroPanel{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3.8vw,35px);align-items:center}
+</style><meta name="bw-version" content="21.0.1"><style>#saveNotice{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:max-content;max-width:90vw;z-index:99999;background:#0c1e2df5;color:#fff1bd;border:1px solid #f8cf65;padding:9px 15px;border-radius:6px;font:14px/1.5 sans-serif;pointer-events:none}</style><style>#padMenu #gyroPanel{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,3.8vw,35px);align-items:center}
 #padMenu .gyroReadout{display:flex;align-items:center;gap:10px;color:#adc5d1;font-size:12px;line-height:1.35;min-height:44px}
 #gyroState{flex:1}
 #gyroTest{color:#ffdb67;border:1px solid #efce633f;background:#efce6314;border-radius:5px;padding:8px 11px;font-size:13px;white-space:nowrap}
@@ -611,7 +611,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 <div class="tools"><button id="cash" aria-label="行动币与交易所"></button><button id="sound" aria-label="声音"></button><button id="settings" aria-label="设置" data-icon="gear"></button><i></i><button id="full" aria-label="切换全屏" data-icon="full"></button></div><div id="releaseDock">
  <button type="button" id="buildBadge" disabled title="当前版本">
  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10A8 8 0 1 0 19 16M20 4V10H14"/></svg>
- <span>v20.0.1</span><i id="releaseDot" hidden></i></button>
+ <span>v21.0.1</span><i id="releaseDot" hidden></i></button>
  <div id="updateReady" role="status" hidden><strong id="updateLabel"></strong><div><button type="button" id="updateLater">稍后</button><button type="button" id="updateNow">一键更新</button></div></div>
  <div id="releaseHint" role="status" hidden></div>
 </div>
@@ -657,7 +657,7 @@ html:fullscreen,html:-webkit-full-screen{background:#07131d}
 })();
 bootMeter.begin();
 </script><script>(async()=>{
- const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=20.0.1","name":"战斗系统","size":64203,"image":false,"model":0},{"url":"market.js?v=20.0.1","name":"仓库与交易所","size":17669,"image":false,"model":0},{"url":"models.js?v=20.0.1","name":"场景模型","size":43744,"image":false,"model":0},{"url":"control.js?v=20.0.1","name":"守卫与移动","size":20491,"image":false,"model":0},{"url":"radio.min.js?v=20.0.1","name":"联机组件","size":370553,"image":false,"model":0},{"url":"landscape.js?v=20.0.1","name":"触屏界面","size":109408,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
+ const ui=window.bootMeter,assets=[{"url":"three.min.js","name":"3D 引擎","size":669884,"image":false,"model":0},{"url":"game.js?v=21.0.1","name":"战斗系统","size":64255,"image":false,"model":0},{"url":"market.js?v=21.0.1","name":"仓库与交易所","size":17669,"image":false,"model":0},{"url":"models.js?v=21.0.1","name":"场景模型","size":43744,"image":false,"model":0},{"url":"control.js?v=21.0.1","name":"守卫与移动","size":20491,"image":false,"model":0},{"url":"radio.min.js?v=21.0.1","name":"联机组件","size":370553,"image":false,"model":0},{"url":"landscape.js?v=21.0.1","name":"触屏界面","size":118670,"image":false,"model":0},{"url":"port.jpg","name":"大厅背景","size":502990,"image":true,"model":0},{"url":"fjord.jpg","name":"港区远景","size":445916,"image":true,"model":0},{"url":"guard.bin","name":"特战队员模型","size":463982,"image":false,"model":1},{"url":"dock.bin","name":"枪械与港区模型","size":831897,"image":false,"model":2}],urls=new Map(),total=assets.reduce((sum,a)=>sum+a.size,0);
  let step='',lastPacket=performance.now(),started=false,attempt=0,active=true;
  const bytes=n=>(n/1048576).toFixed(2);
  function report(){

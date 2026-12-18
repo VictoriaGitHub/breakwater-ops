@@ -142,7 +142,7 @@ function contactReport(e,g){
  ally.cd=Math.max(ally.cd,.57)
 }
 function observe(e,g){
- const d=dist(e,g),facing=Math.abs(wrap(bearing(e,g)-e.face)),mode=pref.mode;
+ const d=dist(e,g),facing=Math.abs(wrap(bearing(e,g)-e.face)),mode=lan.live()?1:pref.mode;
  const awake=g.t>5.5||g.z<29||g.soundT>.26||e.wasHit;
  const range=[18,24,30][mode]*(e.boss?1.12:1)*(g.crouched&&!e.alert?.66:1);
  const sight=awake&&d<range&&(facing<(e.alert?1.48:1.13)||d<2)&&canSeePlayer(e,g);
@@ -229,7 +229,7 @@ function guardAttack(e,g,d){
  if(!rayOpen(e,y,g,ty)||!canSeePlayer(e,g))return;
  const dx=(g.x-e.x)/d,dz=(g.z-e.z)/d;
  for(let o of g.guards)if(o!==e&&o.hp>0){const x=o.x-e.x,z=o.z-e.z,l=x*dx+z*dz;if(l>0&&l<d&&Math.abs(z*dx-x*dz)<.39){e.cd=.15;return}}
- const mode=pref.mode;
+ const mode=lan.live()?1:pref.mode;
  if(!e.burst)e.burst=(e.boss?3:2)+(rand()<.25?1:0);
  e.burst--;e.shots++;e.flash=.075;e.cd=e.burst?.15+rand()*.072:([1.93,1.34,1.07][mode]+rand()*.55)*(e.boss?.78:1);
  if(e.shots>=e.mag){e.reloadT=e.reloadDuration;e.shots=0;e.burst=0;e.cd=.32;e.rethink=0;e.coverCD=0}
@@ -240,12 +240,12 @@ function guardAttack(e,g,d){
  const p=stop/span;tracer([e.x+dx*Math.min(d*.42,.84),y,e.z+dz*Math.min(d*.42,.84)],[e.x+(tx-e.x)*p,y+(fy-y)*p,e.z+(tz-e.z)*p],hot);bang(false);
  if(hit&&p>.999){
   const damage=[4,6,8][mode]+(e.boss?2:0),soak=Math.min(damage,g.armor);
+  if(lan.live())return lan.hurt(g,e,damage);
   g.armor-=soak;g.hp=Math.max(0,g.hp-damage+soak);g.hurt=.52;g.from=bearing(g,e);tone(125,.28,.25,42);
   if(!g.hp)end(false,e.boss?'被港督击败':'在交火中阵亡')
  }
 }
-function updateEnemy(e,dt){
- const g=game;
+function updateEnemy(e,dt,g=game){
  if(e.hp<=0){
   e.dead+=dt;e.p.rotation.x=-Math.min(1.55,e.dead*4.7);e.p.position.y=Math.min(.19,e.dead*.59);e.f.visible=false;
   if(e.dead>7)e.shade.visible=e.p.visible=false;return
@@ -287,19 +287,19 @@ function updateEnemy(e,dt){
 
 function abortAction(g){if(g.action){g.action=null;tone(205,.1,.08,100)}}
 function interruptForFire(g){if(g.action&&(g.action.kind!=='reload'||g.ammo>0))abortAction(g)}
-function pressFire(){
+function pressFire(){if(!lan.canAct())return;
  let g=game;if(state!=='playing')return;
  interruptForFire(g);
  g.shotQueued=touch?(g.cd>0&&g.cd<.075?g.cd+.024:0):.14;fire=true;shoot()
 }
 function tilt(dx,dy,scale){
  let g=game;if(!isFinite(dx+dy)||Math.abs(dx)>screenW*.67||Math.abs(dy)>screenH*.67)return;
- let zoom=(pref.adsSens??60)/100*(pref.gun===2?.63:1),f=.000045*pref.sens*scale*(1-g.aim*(1-zoom));
+ let zoom=(pref.adsSens??60)/100*(lan.gun()===2?.63:1),f=.000045*pref.sens*scale*(1-g.aim*(1-zoom));
  g.yaw=wrap(g.yaw+dx*f);g.pitch=clamp(g.pitch-dy*f,-1.35,1.35);
  g.swayX=clamp(g.swayX-dx*.00016,-.016,.016);g.swayY=clamp(g.swayY+dy*.0001,-.011,.011)
 }
 function extraHUD(c,g,x,y,w,h,txt,rect,line,small){
- if(g.aim>.8&&pref.gun===2&&!g.action){
+ if(g.aim>.8&&lan.gun()===2&&!g.action){
  let radius=h*.102;c.save();c.globalAlpha=clamp((g.aim-.8)*5,0,1);
  let shade=c.createRadialGradient(x,y,radius*1.1,x,y,h*.62);
  shade.addColorStop(0,'#050a1000');shade.addColorStop(.4,'#0205087d');shade.addColorStop(1,'#010308d9');rect(0,0,w,h,shade);

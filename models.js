@@ -198,7 +198,7 @@ function rigLights(scene){
 }
 function equipModel(){
  handScene=new T.Scene();hand=new T.PerspectiveCamera(64,1,.016,8);rigLights(handScene);
- weapon=group(handScene);gunParts=rifleModel(pref.gun,weapon,true);let handRig=gunParts.palm=group(weapon),z=pref.gun===1?-.362:pref.gun===2?-.537:-.46;
+ weapon=group(handScene);gunParts=rifleModel(lan.gun(),weapon,true);let handRig=gunParts.palm=group(weapon),z=lan.gun()===1?-.362:lan.gun()===2?-.537:-.46;
  let A=[-.48,-.35,-.01],W=[-.104,-.104,z+.082];rod(handRig,fabric,A,W,.117,.082,18);
  for(let j=0;j<8;j++){let t=.32+j*.075,a=V(...A).lerp(V(...W),t),b=V(...A).lerp(V(...W),t+.04);rod(handRig,j===6?rubber:fabric,a.toArray(),b.toArray(),.116-.041*t,.11-.038*t)}
  rod(handRig,glove,[-.156,-.138,z+.14],[-.063,-.062,z+.01],.076,.059);
@@ -206,7 +206,7 @@ function equipModel(){
  oval(handRig,glove,-.057,-.059,z,.075,.055,.099);oval(handRig,rubber,-.085,-.05,z+.018,.055,.051,.067);
  for(let j=0;j<4;j++){let a=z-.062+j*.037;oval(handRig,glove,.005,-.056,a,.069,.032,.021);oval(handRig,rubber,.059,-.032,a,.019,.035,.019);oval(handRig,oxide,-.103,-.058,a,.018,.023,.017)}
  rod(handRig,glove,[-.095,-.047,z+.048],[-.074,.021,z-.01],.034,.025);oval(handRig,glove,-.068,.023,z-.017,.024,.024,.044).rotation.x=.2;
- wristUnit(handRig,z);weld(handRig,'arm'+pref.gun);let trigger=group(weapon);rod(trigger,glove,[.23,-.272,.204],[.056,-.139,.02],.085,.062);oval(trigger,rubber,.043,-.135,.008,.063,.072,.073);weld(trigger,'trigger');
+ wristUnit(handRig,z);weld(handRig,'arm'+lan.gun());let trigger=group(weapon);rod(trigger,glove,[.23,-.272,.204],[.056,-.139,.02],.085,.062);oval(trigger,rubber,.043,-.135,.008,.063,.072,.073);weld(trigger,'trigger');
  flash=group(weapon,0,.012,gunParts.end);
  for(let j=0;j<6;j++){let a=j*pi/3;rod(flash,j%2?amber:hot,[0,0,0],[Math.cos(a)*.085,Math.sin(a)*.085,-.142],.027,.001,6)}
  rod(flash,litWhite,[0,0,0],[0,0,-.245],.041,.001);flash.visible=false;
@@ -570,7 +570,7 @@ function animateRig(g){
  weapon.rotation.set(.038*blend+g.recoil*(touch?.042:.056)*blend+lower*.32+lean*.36-fast*.14,.133*blend+fast*(touch?.33:.51)-.095*lean,-.064*blend+lean*.89+fast*.21+step*.015);
  gunParts.mag.position.y=-.093-(loading?.25*Math.pow(Math.sin(pi*phase),3):0);gunParts.mag.rotation.x=lean*.23;
  gunParts.palm.position.set(lean*.053,-lean*.159,lean*.19);gunParts.palm.rotation.z=lean*.36;
- let sz=1-k*(pref.gun===2?.78:pref.gun===1?0:.27);gunParts.opt.scale.z=sz;gunParts.opt.position.z=gunParts.z0*(1-sz);flash.visible=g.muzzle>0;sideLight.intensity=flash.visible?.85:0;
+ let sz=1-k*(lan.gun()===2?.78:lan.gun()===1?0:.27);gunParts.opt.scale.z=sz;gunParts.opt.position.z=gunParts.z0*(1-sz);flash.visible=g.muzzle>0;sideLight.intensity=flash.visible?.85:0;
  backdrop.position.copy(camera.position)
 }
 

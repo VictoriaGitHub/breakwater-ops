@@ -6,6 +6,9 @@ document.querySelectorAll('[data-icon]').forEach(b=>b.insertAdjacentHTML('afterb
 const guns=[{name:'AR-416',type:'突击步枪',size:30,delay:.105,dmg:36,load:1.55,kick:.014,zoom:48},{name:'VX-9',type:'冲锋枪',size:40,delay:.07,dmg:25,load:1.25,kick:.012,zoom:54},{name:'SR-25',type:'精确射手步枪',size:12,delay:.35,dmg:85,load:1.95,kick:.043,zoom:26}];
 function rifle(i){return '<svg viewBox="0 0 180 53" fill="currentColor"><path d="M2 16h38l5-4h40l3 2h'+[49,28,57][i]+'v10H88l-5 3 6 18-11 3-7-18H58l-6 14-9-2 5-15H37l-2-4h-8L4 34H2zM47 10h30v3H47zm10-7h13l3 7H55zM113 13v-3h3v3z"/><path d="M110 17h'+[47,24,62][i]+'v4h-60zM'+[154,132,166][i]+' 15h13v8h-13z"/><path stroke="#1a2a35" stroke-width="2" d="M87 19h21m-54 4h12m-26-7v8"/></svg>'}
 const modes=['新兵','标准','极限'];
+// Fallbacks for untouched controls. Saved choices, including 'off', take priority.
+const defaultTune=Object.freeze({touch:100,motion:100,pull:110,tilt:115,filter:'balanced'});
+const defaultGyroMode='ads';
 const saveKey='bw.v1', progressKeys=['runs','wins','total','best','history','stash','funds','owned','worn','album','vaults','pity','jobs'];
 let diskRaw, diskProfile, localSnapshot, warningTimer, needsRepair=false;
 function storageNotice(message){
@@ -44,13 +47,15 @@ function decodeProfile(raw){
  for(const [k,choices] of [['device',['pc','mobile']],['aimMode',['tap','hold','mix']],['gyroMode',['off','ads','always']],['zoomTiming',['gradual','instant','late']]]){
   const v=field(k,x=>choices.includes(x));if(v)p[k]=v
  }
+ if(o.gyroMode===undefined)p.gyroMode=defaultGyroMode;
+ else if(!p.gyroMode)p.gyroMode='off';
  if(o.aimTuning!==undefined){
   const saved=field('aimTuning',Array.isArray,[]);
   p.aimTuning=guns.map((_,i)=>{
    const q=saved[i]||{},t={};
    for(const k of ['touch','motion','pull','tilt']){
     const valid=Number.isInteger(q[k])&&q[k]>=50&&q[k]<=180;
-    t[k]=valid?q[k]:100;if(!valid&&q[k]!==undefined)bad=true
+    t[k]=valid?q[k]:defaultTune[k];if(!valid&&q[k]!==undefined)bad=true
    }
    t.filter=['quick','balanced','stable'].includes(q.filter)?q.filter:'balanced';
    return t

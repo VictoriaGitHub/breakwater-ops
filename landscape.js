@@ -233,7 +233,6 @@ function refreshControls(){
  setGlyph(byAct('fire'),'fire','开火',false);setGlyph($('leftShot'),'fire','左手开火',false);
 }
 const scopeScale=[1,1.08,.61];
-const defaultTune=Object.freeze({touch:100,motion:100,pull:100,tilt:100,filter:'balanced'});
 const gunTune=(id=pref.gun)=>pref.aimTuning?.[id]??defaultTune;
 function swipeCurve(speed,z){
  if(pref.steadyTurn)return 1;
@@ -251,11 +250,12 @@ function triggerBlend(value,dt){
 
 // Screen-relative angular rate. Keep the device's absolute heading out of the game.
 const gyro=(()=>{
- const defaults={gyroMode:'off',gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false,gyroBias:[0,0]};
+ const defaults={gyroMode:defaultGyroMode,gyroHip:160,gyroAds:120,gyroFire:100,gyroVert:100,gyroFlipX:false,gyroFlipY:false,gyroBias:[0,0]};
  let listening=false,ready=false,requestId=0,watchdog=0,calibration=null,[biasX,biasY]=pref.gyroBias??defaults.gyroBias;
  let gyroFireBlend=null,lastValid=0,last=null,angle=null,filteredX=0,filteredY=0,lastDot=0;
  let message='',retry=false,permitted=false,renewing=false;
- const mode=()=>pref.gyroMode||'off';
+ const mode=()=>pref.gyroMode??defaults.gyroMode;
+ const needsGrant=()=>!permitted&&typeof window.DeviceMotionEvent?.requestPermission==='function';
  const preview=()=>dialog==='settings'&&!!$('gyroPanel')&&!$('gyroPanel').closest('section').hidden;
  function reset(){
   gyroFireBlend=null;last=angle=null;filteredX=filteredY=lastDot=0;
@@ -284,18 +284,27 @@ const gyro=(()=>{
   watchdog=setTimeout(watch,Math.ceil(wait))
  }
  function connect(){
-  if(listening||renewing||!touch||document.hidden||mode()==='off'||(!preview()&&state!=='playing'))return;
+  if(listening||renewing||retry||!touch||document.hidden||mode()==='off'||(!preview()&&state!=='playing'))return;
+  // A missing sensor must not interrupt play on touch-only devices.
+  if(!preview()&&(!window.isSecureContext||!window.DeviceMotionEvent))return;
   if(!window.isSecureContext)return fail('请用 HTTPS 游戏网址打开');
   if(!window.DeviceMotionEvent)return fail('当前浏览器不支持运动传感器');
+  if(needsGrant()){
+   if(pref.gyroNeedsTap)return status('未获授权，可点重试',true);
+   status('开始行动时自动请求权限');
+   const button=$('gyroTest');
+   if(button){button.textContent='立即授权';button.disabled=false}
+   return
+  }
   reset();lastValid=performance.now();listening=true;status('正在检测陀螺仪…');
   window.addEventListener('devicemotion',sample,{passive:true});watch()
  }
  async function select(value){
-  stop();pref.gyroMode=value;save();
+  stop();retry=false;pref.gyroMode=value;save();
   if(value==='off'){message='';retry=false;return status('已关闭 · 选「仅开镜」开始试用')}
   if(!window.isSecureContext||!window.DeviceMotionEvent)return connect();
   const ticket=requestId;
-  if(!permitted&&typeof DeviceMotionEvent.requestPermission==='function'){
+  if(needsGrant()){
    status('请允许浏览器访问运动传感器');
    try{
     // Must be invoked synchronously from this button's trusted click.
@@ -309,10 +318,9 @@ const gyro=(()=>{
   connect()
  }
  // A reload can reset the browser's motion grant. Reconnect on the next Start tap,
- // only for players who opted in. A denial requires an explicit retry in Settings.
+ // when enabled. A denial requires an explicit retry in Settings.
  async function arm(){
-  if(mode()==='off'||permitted||retry||renewing||!touch||!window.isSecureContext||
-    !window.DeviceMotionEvent||typeof DeviceMotionEvent.requestPermission!=='function')return;
+  if(mode()==='off'||retry||renewing||!touch||!window.isSecureContext||!needsGrant())return;
   if(pref.gyroNeedsTap)return status('请在陀螺仪设置中重试授权',true);
   renewing=true;
   try{
@@ -329,7 +337,7 @@ const gyro=(()=>{
   connect()
  }
  function calibrate(){
-  if(retry){permitted=false;return select(mode())}
+  if(retry||needsGrant()){permitted=false;return select(mode())}
   if(!ready||!preview())return;
   calibration={x:0,y:0,squares:0,n:0,begin:null};status('请将手机静置约 1 秒')
  }
@@ -406,11 +414,11 @@ const gyro=(()=>{
   const step=pi/180*dt;
   adjustView(game,dx*step,dy*step)
  }
- function restore(){stop();delete pref.gyroNeedsTap;biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
+ function restore(){stop();biasX=biasY=0;message='';retry=false;Object.assign(pref,defaults)}
  window.addEventListener('pagehide',stop);
  window.addEventListener('pageshow',()=>{if(!retry)connect()});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(preview())open()});
- return {defaults,stop,open,select,calibrate,restore,arm,play(){if(retry&&mode()!=='off'&&touch)storageNotice('陀螺仪暂不可用，可在触控设置中重试');else connect()}}
+ return {defaults,stop,open,select,calibrate,restore,arm,play(){connect()}}
 })();
 
 function phoneSettings(){
@@ -426,7 +434,7 @@ function phoneSettings(){
  choice('zoomTiming','开镜变速',[['gradual','渐进'],['instant','即时'],['late','后段']],pref.zoomTiming??'gradual')+'<button id="openTune">分枪跟枪调校　›</button>';
  const view=slide('hudSize','按键大小',pref.hudSize??100,85,120,5)+slide('hudAlpha','按键不透明度',pref.hudAlpha??85,45,100,5)+slide('vol','音效音量',pref.muted?0:pref.vol,0,100)+'<button id="moveKeys">自定义按键位置　›</button>';
  const motion='<div id="gyroPanel">'+
-  choice('gyroMode','启用方式',[['off','关闭'],['ads','仅开镜'],['always','始终开启']],pref.gyroMode??'off')+
+  choice('gyroMode','启用方式',[['off','关闭'],['ads','仅开镜'],['always','始终开启']],pref.gyroMode??gyro.defaults.gyroMode)+
   '<div class="gyroReadout"><span class="gyroCross" aria-hidden="true"><i id="gyroDot"></i></span><span id="gyroState" role="status"></span><button id="gyroTest" disabled>静止校准</button></div></div>'+
   slide('gyroHip','腰射灵敏度',pref.gyroHip??gyro.defaults.gyroHip,25,400,5)+
   slide('gyroAds','开镜灵敏度',pref.gyroAds??gyro.defaults.gyroAds,25,400,5)+
@@ -446,7 +454,7 @@ function phoneSettings(){
  };
  const tuneFields={tuneTouch:'touch',tuneMotion:'motion',tunePull:'pull',tuneTilt:'tilt'};
 
- const tabs=['操作方式','灵敏度','界面与声音','陀螺仪','跟枪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','渐进随视野缩放变速，即时按下就变速，后段在快开完镜时变速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','建议先用仅开镜。手指转身，轻转手机跟枪，下压控枪。灵敏度 100 为 1 倍，狙击镜自动减速。','只调所选枪械，不切换装备。100% 沿用原灵敏度。压枪倍率仅影响开镜射击时的上下控制。'];
+ const tabs=['操作方式','灵敏度','界面与声音','陀螺仪','跟枪'],tips=['混合开镜可轻点保持，也可长按松手收镜。上滑锁跑开启后，将摇杆向上推过箭头并稍停，松手持续跑动，轻触摇杆停止。','渐进随视野缩放变速，即时按下就变速，后段在快开完镜时变速。','按键大小与透明度会同时应用于双指和三指布局，设置自动保存在这台设备上。','默认仅开镜时启用。手指转身，轻转手机跟枪，下压控枪。狙击镜自动减速。','仅调整所选枪械。推荐滑动压枪 110%，体感压枪 115%。压枪倍率只影响开镜射击时的上下控制。'];
  show('settings','触控设置','<div id="padMenu"><div class="prefTabs">'+tabs.map((t,i)=>'<button data-tab="'+i+'" aria-pressed="'+(i===0)+'">'+t+'</button>').join('')+'</div>'+[controls,speed,view,motion,tracking()].map((html,i)=>'<section class="prefSet" '+(i?'hidden':'')+'><div class="prefGrid">'+html+'</div><p>'+tips[i]+'</p></section>').join('')+'<div class="prefEnd">'+btn('restoreTab','恢复本页默认','alt')+btn('ok','完成')+'</div></div>');
  const menu=$('padMenu');let tab=0;
  function switchTab(i){

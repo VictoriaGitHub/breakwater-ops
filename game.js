@@ -383,7 +383,7 @@ $('view').addEventListener('webglcontextrestored',()=>{
 function start(){if(lan.has())return;if(contextLost)return storageNotice('图形连接尚未恢复，请稍候');if(!$('loading').hidden||$('start').disabled||!['lobby','result'].includes(state))return;launchAction()}
 async function enterField(){
  if(state==='loading')return;
- hideRelic();unlock();clearInput();state='loading';bootMeter.begin(true);
+ hideRelic();unlock();clearInput();$('play').classList.remove('fallen');state='loading';bootMeter.begin(true);
  $('lobby').hidden=$('overlay').hidden=true;dialog='';$('play').hidden=false;$('touch').hidden=!touch;
  resize();lock();
  try{
@@ -401,11 +401,50 @@ async function enterField(){
 }
 $('start').onclick=start;
 function pause(){if(state!=='playing')return;lan.pauseLocal(true);state='paused';clearInput();if(document.pointerLockElement)document.exitPointerLock();pauseMenu()}
-function pauseMenu(){if(lan.live())return lan.pausedMenu();show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;if(contextLost){$('resume').disabled=true;$('resume').textContent='正在恢复画面…'}$('bag').onclick=showBag;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
+
+ // All per-match choices live on this game object. The lobby loadout is unchanged.
+ function equipField(i){
+  const g=game,prior=lan.gun();if(i===prior)return;
+  g.magazines??=[];
+  g.magazines[prior]={ammo:g.ammo,reserve:g.reserve};
+  g.weaponRigs??=[];
+  g.weaponRigs[prior]={handScene,hand,weapon,gunParts,flash,sideLight};
+  g.fieldGun=i;
+  g.gun=modifiedGun(guns[i],g.fieldMod);
+  const mag=g.magazines[i]||{ammo:g.gun.size,reserve:g.gun.size*(lan.live()?12:5)};
+  Object.assign(g,mag,{action:null,aim:0,cd:Math.max(.28,g.cd),recoil:0,muzzle:0,shotQueued:0,quickWait:false,lastShotTime:-3,pendingPitch:0,pendingYaw:0});
+  if(g.weaponRigs[i])({handScene,hand,weapon,gunParts,flash,sideLight}=g.weaponRigs[i]);
+  else buildWeapon();
+  flash.visible=false;sideLight.intensity=0;
+  resize()
+ }
+ function fieldArsenal(){
+  if(state!=='paused')return;
+  const current=lan.gun();
+  show('swap','对局换枪','<div id="netMenu"><div class="swapGrid">'+guns.map((g,i)=>{
+   const active=i===current,mag=active?game:game.magazines?.[i];
+   const size=modifiedGun(g,game.fieldMod).size;
+   return '<button type="button" data-swap="'+i+'" aria-pressed="'+active+'"><span>'+g.name+'</span>'+rifle(i)+'<small>'+g.type+'</small><b>'+(mag?.ammo??size)+' / '+(mag?.reserve??size*(lan.live()?12:5))+'</b><em>'+(active?'使用中':'换用')+'</em></button>'
+  }).join('')+'</div><p id="swapHint" role="status">每把枪单独保留弹药。切换会中断当前动作，仅本局生效。</p>'+btn('swapBack','返回暂停菜单','alt')+'</div>');
+  $('swapBack').onclick=pauseMenu;
+  for(const b of document.querySelectorAll('[data-swap]'))b.onclick=()=>{
+   const i=Number(b.dataset.swap);
+   if(i===current)return pauseMenu();
+   if(lan.live())return lan.switchGun(i);
+   equipField(i);pauseMenu()
+  }
+ }
+
+function pauseMenu(){if(lan.live())return lan.pausedMenu();show('pause','行动暂停',deviceSwitch()+row('行动剩余',clock(480-game.t))+row('背包估值',money(game.value))+btn('resume','继续行动')+btn('swapGun','换枪 · '+game.gun.name,'alt')+btn('bag','查看背包','alt')+btn('pset','设置','alt')+btn('phelp','操作指南','alt')+(touch&&(!installedGame()||fullNode())?btn('pauseFull',fullNode()?'退出全屏':'进入全屏','alt'):'')+btn('abort','放弃行动','alt'));$('resume').onclick=resume;if(contextLost){$('resume').disabled=true;$('resume').textContent='正在恢复画面…'}$('bag').onclick=showBag;$('swapGun').onclick=fieldArsenal;$('pset').onclick=settings;$('phelp').onclick=guide;$('abort').onclick=()=>{show('abort','确认放弃？','<p>本局背包中的物资将会丢失。</p>'+btn('giveup','确认放弃')+btn('cancel','取消','alt'));$('giveup').onclick=()=>end(false,'主动撤出');$('cancel').onclick=pauseMenu}}
 function resume(){continueAction()}
 function unpauseField(){if(contextLost)return pauseMenu();lan.pauseLocal(false);$('overlay').hidden=true;dialog='';clearInput();state='playing';resize();lock();gyro.play()}
 $('pause').onclick=pause;
 function end(win,reason){
+if(!win&&!game.hp&&!lan.live()&&state==='playing'){
+ const g=game;markDown(g,reason.includes('港督')?'港督':'守卫');
+ state='finishing';if(document.pointerLockElement)document.exitPointerLock();
+ setTimeout(()=>{if(game===g&&state==='finishing')end(win,reason)},1450);return
+}
 if(state==='result')return;state='result';hideRelic();clearInput();if(document.pointerLockElement)document.exitPointerLock();let g=game;pullProgress();pref.runs++;if(win){bankLoot(g);pref.wins++;pref.total+=g.value;pref.best=Math.max(pref.best,g.value)}pref.history.unshift({win,k:g.kills,val:win?g.value:0,t:g.t,gun:g.gun.name});pref.history=pref.history.slice(0,6);save();
 for(let i=0;i<3;i++)tone((win?[330,440,660]:[220,165,110])[i],.57,.19,undefined,i*.145);
 show('result',win?'撤离成功':'撤离失败','<p>'+(win?'已安全离开雾港，物资已入库。':reason+'，未带出本局物资。')+'</p>'+row('行动用时',clock(g.t))+row('击败守卫',g.kills)+row('搜获物资',g.loot.length+' 件')+pocket(g.loot)+(g.bonus?row('悬赏奖励已到账','+'+money(g.bonus)):'')+'<div class="between stat yellow">带出价值<strong>'+money(win?g.value:0)+'</strong></div>'+(win?btn('storage','查看仓库'):'')+btn('again','再次行动',win?'alt':'primary')+btn('out','返回大厅','alt'),false);if($('storage'))$('storage').onclick=()=>{lobby();market('stash')};$('again').onclick=start;$('out').onclick=lobby}
@@ -446,11 +485,94 @@ if(lan.live())lan.shot(ang,el);else for(let e of g.guards){if(e.hp<=0)continue;l
 if(side>(h>1.51?.235:.394)&&wallRay(g.x,y,g.z,x/d,dy,z/d,d)<d-.001)continue;
 reach=d;target=e;head=h>1.52}
 if(target){let e=target;e.lastHit=Math.round(g.gun.dmg*(head?2.5:1));e.hp-=e.lastHit;e.hit=.22;e.alert=6;e.wasHit=true;g.hit=.14;g.critical=head;g.lethal=e.hp<=0;tone(1500,.09,.13,490,.04);
-if(e.hp<=0){guardDown(g,e);g.kills++;g.killT=1.5;g.killText=head?'爆头击败':'击败守卫';tone(440,.17,.22,130,.1);e.f.visible=false}}
+if(e.hp<=0){guardDown(g,e);g.kills++;g.killT=1.5;g.killText=head?'爆头击败':'击败守卫';confirmedKill(g,e.boss?'港督':'守卫',head);e.f.visible=false}}
 if(reach<96){let m=box(active,target?hot:amber,g.x+dx*reach,y+dy*reach,g.z+dz*reach,.085,.1,.078);g.tracers.push({m,t:.095})}
 let kick=g.gun.kick*(1-.54*g.aim)*(g.crouched?.69:1);if(touch){thumbKick(g,kick);return}g.breath+=kick*.76;g.recoil=Math.min(1.3,g.recoil+.84);g.pitch=clamp(g.pitch+kick,-1.35,1.35);g.yaw+=(rand()-.5)*g.gun.kick*.44;
 }
-function ai(e,dt){updateEnemy(e,dt)}
+
+// A fallen soldier remains visual only. Probe the footprint once to pick a
+// supported direction away from cover, then animate the existing skeleton.
+function fallSpace(e,x,z,h){
+ const floorAt=(px,pz)=>{
+  let y=0;
+  for(const b of wallList)if(b.h<=h+.025&&b.h>y&&Math.abs(b.x-px)<=b.w+.02&&Math.abs(b.z-pz)<=b.d+.02)y=b.h;
+  return y
+ };
+ const floor=floorAt(x,z),yaw=pi-e.face,sign=Math.cos(e.phase)<0?-1:1;
+ const start=Number.isFinite(e.fallFrom)?clamp(wrap(e.face-e.fallFrom),-.7,.7):0;
+ let turn=0,best=0;
+ for(const offset of [0,.52,-.52,1.04,-1.04,1.57,-1.57,2.09,-2.09,2.62,-2.62,pi]){
+  const delta=wrap(start+offset*sign),dx=-Math.sin(yaw+delta),dz=-Math.cos(yaw+delta);
+  let length=0;
+  for(const d of [.34,.66,1,1.32,1.59,1.8]){
+   const px=x+dx*d,pz=z+dz*d;
+   if(occupied(px,pz,floor,d<1.55?.35:.22)||Math.abs(floorAt(px,pz)-floor)>.04)break;
+   length=d
+  }
+  if(length>best){best=length;turn=delta}
+  if(best>=1.8)break
+ }
+ return {turn,yaw,sign,floor,space:best,air:Math.max(0,h-floor)}
+}
+function restoreRanger(e,a){
+ e.fall=null;e.fallFrom=null;e.dead=0;e.lastGrip=undefined;
+ e.x=a.x;e.z=a.z;e.face=a.yaw;e.hit=0;e.flash=0;
+ e.p.rotation.set(0,pi-a.yaw,0,'XYZ');e.p.position.set(a.x,a.height,a.z);
+ e.hips.rotation.set(0,0,0);
+ for(const leg of e.legs){leg.shin.rotation.set(0,0,0);leg.boot.rotation.set(0,0,0)}
+ if(e.shade){e.shade.visible=false;e.shade.scale.set(1,1,1)}
+}
+function fallRanger(e,dt,a){
+ if(!e.fall){
+  const x=a?a.x:e.x,z=a?a.z:e.z,base=a?a.height:0;
+  const b=e.fall=fallSpace(e,x,z,base);
+  Object.assign(b,{x,z,t:0,hips:e.hips.position.y,stance:e.stance||0,armX:e.weaponRoot.rotation.x,armY:e.weaponRoot.position.y,probe:V()});
+  e.p.visible=true;e.f.visible=false;e.hp=0;e.flash=0;
+  if(!e.shade){e.shade=new T.Mesh(contactGeo,contactMat);active.add(e.shade)}
+ }
+ const b=e.fall,prev=b.t;
+ b.t+=dt;
+ if(!a&&b.t>=7){e.p.visible=e.shade.visible=false;return}
+ if(prev>=.96)return;
+ const t=b.t,s=b.sign,smooth=q=>{q=clamp(q,0,1);return q*q*(3-2*q)};
+ // Knees give way first, then shoulders land and settle a fraction later.
+ const drop=smooth(t/.26),roll=smooth((t-.035)/.57),settle=smooth((t-.48)/.37);
+ const bend=drop*(1-settle),tight=clamp((1.8-b.space)/.8,0,1);
+ const recoil=Math.sin(pi*clamp((t-.605)/.17,0,1));
+ const tilt=(1.55-.58*tight)*roll-.054*recoil;
+ e.p.position.set(b.x,0,b.z);
+ e.p.rotation.set(-tilt,b.yaw+b.turn*smooth(t/.42),s*(.07*roll+.075*bend),'YXZ');
+ e.hips.position.y=b.hips+(.88-b.hips)*drop-.17*bend;
+ e.hips.rotation.y=s*.11*roll;
+ e.torso.rotation.set(.07+.22*bend+(.42*tight-.06)*settle,.12*s*roll,-.05*s*bend);
+ e.head.rotation.set(.18*bend+.035*settle,s*(.12*drop+.36*settle),-.11*s*roll);
+ for(const l of e.legs){
+  const inner=l.s===s,fold=inner?.36:.15;
+  const knee=.22+b.stance*.6*(1-drop)+.79*bend+settle*(fold-.22+.49*tight);
+  l.thigh.rotation.set(-knee,.06*l.s*roll,-l.s*(.06+.13*roll));
+  l.shin.rotation.x=2*knee-.055;
+  l.boot.rotation.set(-knee+.36*settle,l.s*.2*settle,0)
+ }
+ e.weaponRoot.rotation.set(b.armX*(1-drop)+.57*drop,-.067+.99*roll,.35*s*drop);
+ e.weaponRoot.position.set(-.067-.06*roll,b.armY*(1-drop)+.31*drop,.287-.036*roll);
+ for(const arm of e.arms){
+  const grip=(arm.s<0?V(0,-.08,.008):V(.03,-.027,.22)).applyQuaternion(e.weaponRoot.quaternion).add(e.weaponRoot.position);
+  grip.y+=1.01;armGrip(arm,grip)
+ }
+ // Ground using the animated soles, knees, pelvis, pack and helmet, including
+ // the boss scale. The body never stretches. Airborne deaths retain gravity.
+ e.p.updateMatrixWorld(true);
+ const contact=(joint,y,z,r)=>b.probe.set(0,y,z).applyMatrix4(joint.matrixWorld).y-r*e.p.scale.y;
+ let low=Math.min(contact(e.hips,0,0,.13),contact(e.torso,.29,-.055,e.heavy||e.boss?.22:.15),contact(e.head,.095,0,.13));
+ for(const l of e.legs)low=Math.min(low,contact(l.shin,0,0,.083),contact(l.boot,-.05,.01,.06));
+ const airborne=Math.max(0,b.air-9*t*t);
+ e.p.position.y=b.floor-low+airborne+.024*recoil;
+ const theta=b.yaw+b.turn,center=.92*Math.sin(tilt);
+ e.shade.visible=airborne<.24;
+ e.shade.position.set(b.x-Math.sin(theta)*center,b.floor+.018,b.z-Math.cos(theta)*center);
+ e.shade.rotation.set(-pi/2,theta,0,'YXZ');e.shade.scale.set(.8,1+1.13*roll,1)
+}
+function ai(e,dt){if(e.hp>0)updateEnemy(e,dt)}
 function tick(dt){let g=game;if(lan.live()){if(!lan.step(dt))return}else g.t+=dt;if(g.redT>0&&(g.redT-=dt)<=0)hideRelic();if(!lan.live()&&g.t>=480)return end(false,'封锁时间已到');g.cd=Math.max(-.03,g.cd-dt);g.msgT-=dt;g.killT-=dt;g.hurt-=dt;g.hit-=dt;g.muzzle=(g.muzzle||0)-dt;
 g.soundT=Math.max(0,g.soundT-dt);g.shotQueued=Math.max(0,g.shotQueued-dt);travel(g,dt);
 
@@ -469,12 +591,103 @@ g.tracers=g.tracers.filter(s=>{s.t-=dt;if(s.t<=0)s.m.removeFromParent();return s
 if(lan.live())return;g.inside=dist(g,exitPoint)<3.22;
 if(g.inside&&g.loot.length){g.exit+=dt;if(g.exit>=4)end(true)}else g.exit=0;
 }
+
+const lessMotion=window.matchMedia('(prefers-reduced-motion: reduce)');
+function confirmedKill(g,who,head){
+ const now=performance.now(),last=g.award;
+ const chain=last&&now-last.at<3750?last.chain+1:1;
+ g.award={at:now,who,head,chain};g.killT=1.5;g.lethal=true;g.hit=.22;
+ tone(530,.135,.16,160);tone(head?1300:930,.11,.13,head?1870:1190,.055);
+ if(head||chain>1)tone(1580,.14,.085,2100,.125)
+}
+function markDown(g,who='',from=g.from,head=false,gun=''){
+ if(!g.down){
+  g.down={at:performance.now(),yaw:g.yaw,pitch:g.pitch,eye:eyeY(g),from:g.yaw};
+  g.map=false;g.award=null;g.action=null;g.killT=0;
+  clearInput();$('play').classList.add('fallen');
+  tone(145,.36,.28,35);tone(80,.24,.2,38,.36)
+ }
+ const d=g.down;
+ if(who)Object.assign(d,{who,head,gun});
+ if(Number.isFinite(from))d.from=from
+}
+function restoreView(g){
+ g.down=null;g.award=null;$('play').classList.remove('fallen')
+}
+function downView(g){
+ const d=g.down,age=(performance.now()-d.at)*.001;
+ const t=lessMotion.matches?1:clamp(age/.69,0,1),f=t*t*(3-2*t);
+ const side=Math.sin(d.from-d.yaw)<0?-1:1;
+ camera.position.y=d.eye+(Math.max(0,g.height||0)+.36-d.eye)*f;
+ camera.rotation.set(d.pitch*(1-f)-.083*f,-d.yaw,lessMotion.matches?0:side*.205*f,'YXZ');
+ camera.fov=fixedFov(75)
+}
+function skullBadge(c,x,y,k,ink){
+ c.save();c.translate(x,y);c.scale(k,k);
+ c.fillStyle=ink;c.beginPath();c.moveTo(-6,5);c.lineTo(-10,2);c.lineTo(-10,-4);c.quadraticCurveTo(-10,-12,0,-12);c.quadraticCurveTo(10,-12,10,-4);
+ c.lineTo(10,2);c.lineTo(6,5);c.lineTo(5,10);c.lineTo(-5,10);c.closePath();c.fill();
+ c.fillStyle='#101a24';
+ for(const s of [-1,1]){
+  c.beginPath();c.moveTo(s*1,-1);c.lineTo(s*8,-4);c.lineTo(s*7,1);c.lineTo(s*3,2);c.fill();
+  c.fillRect(s*2-.7,6,1.4,5)
+ }
+ c.restore()
+}
+function killBadge(c,g,w,h,txt,rect,line,small){
+ const a=g.award;if(!a)return;
+ const t=(performance.now()-a.at)*.001;if(t>1.6)return;
+ const x=w*.5,y=h*.5+(small?51:74),ink=a.head?'#ffda61':'#ff8261';
+ c.save();c.globalAlpha=clamp((1.6-t)*3.8,0,1);
+ const u=lessMotion.matches?0:Math.max(0,1-t/.19);
+ if(t<.24){
+  c.save();c.translate(x,h*.5);c.rotate(pi/4);c.globalAlpha*=1-t/.24;
+  for(let j=0;j<4;j++){c.rotate(pi/2);rect(-1.6,8+u*5,3.2,11+u*6,ink)}c.restore()
+ }
+ const title=(a.head?'爆头击败 ':'击败 ')+a.who;
+ const size=small?13:16;
+ c.font='bold '+size+'px Arial,"PingFang SC",sans-serif';
+ const width=Math.ceil(c.measureText(title).width)+48+(a.chain>1?48:0);
+ c.translate(x,y+u*6);const l=-width/2;
+ rect(l,-15,width,31,'#07121eec');rect(l,-15,3,31,ink);rect(l+3,15,width-3,1,ink);
+ skullBadge(c,l+20,0,.81+u*.24,ink);
+ txt(title,l+37,1,size,white);
+ if(a.chain>1)txt(a.chain+' 连杀',width/2-7,1,12,gold,'right');
+ c.restore()
+}
+function downHud(c,g,w,h,txt,rect,small){
+ const d=g.down,t=(performance.now()-d.at)*.001,x=w/2,y=h*.52;
+ const respawn=lan.live()?lan.reviveInfo():null;
+ const shade=c.createLinearGradient(0,0,0,h);
+ shade.addColorStop(0,'#08101b99');shade.addColorStop(.42,'#0f18213d');shade.addColorStop(.96,'#020a13da');
+ rect(0,0,w,h,shade);
+ if(t<1.15){
+  c.save();c.translate(x,y);c.rotate(d.from-d.yaw);c.globalAlpha=1-t/1.15;
+  c.beginPath();c.arc(0,0,h*.275,-2.01,-1.13);c.lineWidth=6;c.strokeStyle=red;c.stroke();c.restore()
+ }
+ c.save();c.translate(x,y);c.globalAlpha=clamp(t*6+.15,.15,1);
+ const ink='#ff9074',span=small?144:180;
+ rect(-span,-43,span*2,91,'#061421dc');
+ rect(-span,-43,span*2,2,ink);
+ skullBadge(c,-39,-14,1.05,ink);txt('阵 亡',9,-14,small?23:25,white,'center');
+ const cause=d.who?'被 '+d.who+(d.head?' 爆头击败':' 击败')+(d.gun?'   ·   '+d.gun:''):'行动中阵亡';
+ txt(cause,0,21,small?13:15,'#dbebf1','center');
+ if(respawn){
+  const [left,duration,reason]=respawn;
+  rect(-span,45,span*2,3,'#8398a877');rect(-span,45,span*2*clamp(1-left/duration,0,1),3,green);
+  txt(reason||Math.max(.1,left).toFixed(1)+' 秒后重新部署',0,71,small?15:17,green,'center')
+ }else txt('行动结束',0,71,16,'#f2d4c8','center');
+ c.restore()
+}
+
+
 function render(dt){
 let g=game,k=g.aim;
-camera.position.set(g.x,eyeY(g)+Math.sin(2*g.bob)*.019*g.walk*(1-k*.85),g.z);camera.rotation.set(g.pitch,-g.yaw,0,'YXZ');camera.fov=fixedFov(75+(g.gun.zoom-75)*k+(touch?0:g.running*5));camera.updateProjectionMatrix();camera.updateMatrixWorld();
+if(g.hp<=0&&!g.down)markDown(g);else if(g.hp>0&&g.down)restoreView(g);
+camera.position.set(g.x,eyeY(g)+Math.sin(2*g.bob)*.019*g.walk*(1-k*.85),g.z);camera.rotation.set(g.pitch,-g.yaw,0,'YXZ');camera.fov=fixedFov(75+(g.gun.zoom-75)*k+(touch?0:g.running*5));if(g.down)downView(g);camera.updateProjectionMatrix();camera.updateMatrixWorld();
 const nearby=g.action?null:near();if(touch)drawThumbs(nearby);animateRig(g,dt);if(lan.live())lan.drawActors(dt);distanceDetails(g);
+for(const e of g.guards)if(e.hp<=0)fallRanger(e,dt,null);
 smoke.forEach((s,i)=>{let t=(g.t*.24+i/16)%1;s.position.set(Math.sin(i+g.t)*.38+t*1.42,t*7,.3*Math.cos(i+g.t));s.scale.setScalar(.72+t*3.4);s.material.opacity=.46*(1-t)});
-renderer.clear();renderer.render(world,camera);renderer.clearDepth();renderer.render(handScene,hand);drawHud(nearby)
+renderer.clear();renderer.render(world,camera);renderer.clearDepth();if(!g.down)renderer.render(handScene,hand);drawHud(nearby)
 }
 
 
@@ -486,6 +699,7 @@ c.clearRect(0,0,w,h);$('injury').style.opacity=Math.max(0,g.hurt*1.8,g.hp<26?.32
 const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h)},txt=(s,x,y,size=15,col=white,align='left')=>{c.font='bold '+size+'px Arial,"PingFang SC",sans-serif';c.textAlign=align;c.textBaseline='middle';c.fillStyle=col;c.shadowColor='#010b10';if(touch)c.shadowOffsetY=1.5;else c.shadowBlur=4;c.fillText(s,x,y);if(touch)c.shadowOffsetY=0;else c.shadowBlur=0},
 line=(a,b,x,y,col,l=2)=>{c.strokeStyle=col;c.lineWidth=l;c.beginPath();c.moveTo(a,b);c.lineTo(x,y);c.stroke()},
 diamond=(x,y,col,r=8)=>{c.save();c.translate(x,y);c.rotate(pi/4);rect(-r,-r,r*2,r*2,'#03141ec9');c.strokeStyle=col;c.lineWidth=2;c.strokeRect(-r,-r,r*2,r*2);rect(-2,-2,4,4,col);c.restore()};
+if(g.down){downHud(c,g,w,h,txt,rect,small);return}
 let ms=h<340?66:small?86:147,top=space+screenInfo.top;let rightSpace=space+screenInfo.right;space+=screenInfo.left;
 function radar(u,v,m){
  const s=m/81,xx=x=>u+m/2+x*s,zz=z=>v+m/2+z*s;
@@ -536,7 +750,7 @@ else if(nearby?.vault){prompt=g.key?(touch?'点击搜索开启密库':'[ E ]   �
 else if(g.ammo===0)prompt=g.reserve?(touch?'正在准备换弹':'[ R ]   更换弹匣'):'弹药耗尽';
 if(prompt){let a=y+h*(touch?.31:.18),pw=touch?Math.min(200,w*.28):234;rect(x-pw/2,a-19,pw,38,'#07131dcc');txt(prompt,x,a,touch?Math.min(15,pw/(prompt.length+1)):16,col,'center');if(progress>=0)rect(x-pw/2,a+17,pw*progress,3,col)}
 if(g.msgT>0)txt(g.msg,x,y-h*.176,small?14:18,g.msgColor,'center');
-if(g.killT>0)txt(g.killText+'   × '+g.kills,x,y+48,17,gold,'center');
+if(g.award)killBadge(c,g,w,h,txt,rect,line,small);
 if(!lan.live()&&!small&&!touch&&g.t<11&&!g.loot.length)txt('WASD 移动    Shift 冲刺    空格 跳跃    C 蹲伏    E 搜索    R 换弹    Q 治疗',x,h-37,15,white,'center');
 if(!touch&&!document.pointerLockElement&&w>600)txt('拖动鼠标转向  ·  点击画面锁定视角',x,h-69,14,gold,'center');
 if(lan.live())lan.overlay(c,w,h,txt,rect,screen);if(g.map){rect(0,0,w,h,'#03121dc9');let s=Math.min(w*.77,h*.72);radar(x-s/2,y-s/2,s);txt('雾港码头   /   战术地图',x,y-s/2-24,18,white,'center');txt(lan.live()?(lan.mode()==='pve'?'绿菱 队友　红点 守卫':'每 6 秒标记敌方位置'):'黄点 物资箱　红菱 密库　绿菱 撤离点',x,y+s/2+24,14,white,'center')}
@@ -570,5 +784,5 @@ window.addEventListener('pointermove',e=>{if(state!=='playing'||!drag||drag[2]!=
 function release(e){if(drag&&drag[2]===e.pointerId)drag=null;if(e.pointerType!=='touch'&&!touch){mouseTrigger=fire=ads=false;if(e.type==='pointercancel'&&game)game.shotQueued=0}}
 window.addEventListener('pointerup',release);window.addEventListener('pointercancel',release);
 let last=performance.now(),menuLast=0;
-function loop(now){frameHealth((now-last)/1000);let dt=clamp((now-last)/1000,0,.085);last=now;if(state==='lobby'){if(now-menuLast>=32){weather(Math.min((now-menuLast)/1000,.08));menuLast=now}}else if(state==='playing'){let n=Math.ceil(dt/.021);for(let j=0;j<n&&state==='playing';j++)tick(dt/n);if(state==='playing')render(dt)}requestAnimationFrame(loop)}
+function loop(now){frameHealth((now-last)/1000);let dt=clamp((now-last)/1000,0,.085);last=now;if(state==='lobby'){if(now-menuLast>=32){weather(Math.min((now-menuLast)/1000,.08));menuLast=now}}else if(state==='playing'){let n=Math.ceil(dt/.021);for(let j=0;j<n&&state==='playing';j++)tick(dt/n);if(state==='playing')render(dt)}else if(state==='finishing'&&!contextLost)render(dt);requestAnimationFrame(loop)}
 

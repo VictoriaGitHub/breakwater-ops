@@ -813,12 +813,136 @@ deviceUI();window.onresize=null;checkScreen();requestAnimationFrame(loop);
 
 
 
+
 // Online rooms live only while the host is connected. No account or device ID.
 const lan=(()=>{
- const max=8,version='19.0.1';
+ const max=8,version='20.0.1';
  let room=null,selection='pve',isOpen=true,net=null;
  const label=m=>m==='pve'?'PvE · 协同清剿':'PvP · 自由对战';
- const name=i=>'队员 '+String(i+1).padStart(2,'0');
+
+ const nickKey='bw.player.nickname';
+ const cleanNick=v=>typeof v==='string'&&/^[A-Za-z0-9_\u3400-\u4dbf\u4e00-\u9fff-]{1,8}$/.test(v)?v:'';
+ let nick='';
+ try{nick=cleanNick(localStorage.getItem(nickKey))}catch{}
+ if(!nick){
+  nick='干员'+String(1000+Math.floor(Math.random()*9000));
+  try{localStorage.setItem(nickKey,nick)}catch{}
+ }
+ function name(id){
+  const slots=room?.slots||[],base=cleanNick(slots.find(s=>s.id===id)?.nick)||('队员'+(id+1));
+  const collision=slots.some(s=>s.id!==id&&(cleanNick(s.nick)||('队员'+(s.id+1))).toLowerCase()===base.toLowerCase());
+  return collision?base+'·'+(id+1):base
+ }
+ function nickButton(){
+  const title=$('dialogTitle');if(!title||$('editNick'))return;
+  title.insertAdjacentHTML('afterend','<button id="editNick" type="button" aria-label="修改名称"><span id="playerNick"></span><span>改名</span></button>');
+  $('playerNick').textContent=nick;
+  $('editNick').onclick=()=>{
+   const menu=$('netMenu'),button=$('editNick');
+   if(!menu||$('nickForm'))return;
+   const oldTitle=title.textContent;
+   title.textContent='修改名称';button.hidden=true;
+   menu.classList.add('editingNick');
+   menu.insertAdjacentHTML('afterbegin','<form id="nickForm"><label for="nickInput">联机名称</label><input id="nickInput" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="nickTip"><p id="nickTip" role="status">1–8 个汉字、字母、数字、下划线或短横线。名称仅向房间内玩家展示。</p><div class="netActions"><button id="netBack" type="button">取消</button><button id="saveNick" type="submit" class="netGold">保存名称</button></div></form>');
+   const input=$('nickInput'),form=$('nickForm');input.value=nick;
+   const close=()=>{
+    form.remove();menu.classList.remove('editingNick');
+    title.textContent=oldTitle;button.hidden=false;$('playerNick').textContent=nick
+   };
+   $('netBack').onclick=close;
+   input.onkeydown=e=>{if(e.key!=='Escape'||e.isComposing)e.stopPropagation()};
+   form.onsubmit=e=>{
+    e.preventDefault();const next=cleanNick(input.value.trim().normalize('NFKC'));
+    if(!next){$('nickTip').textContent='请输入 1–8 个汉字、字母、数字、下划线或短横线';input.setAttribute('aria-invalid','true');return}
+    let saved=true;nick=next;try{localStorage.setItem(nickKey,nick)}catch{saved=false}
+    close();
+    if(room?.stage==='room'){
+     if(room.host){room.slots[0].nick=nick;roster()}
+     else send({k:'nick',nick})
+    }
+    if(!saved)info('浏览器未允许存储，名称仅本次有效')
+   };
+   input.focus();input.select()
+  }
+ }
+ function slotTitle(s,r){
+  const badges=(s.id===0?'<i>房主</i>':'')+(s.id===r.id?'<i>我</i>':'');
+  return '<b class="slotName">'+badges+'<span>'+name(s.id)+'</span></b>'
+ }
+ // Compare the host's roster before and after each update. Guests never send
+ // display strings and cannot announce another player's entry, exit or rename.
+ function rosterNote(r){
+  const old=r.rosterNames,now=r.rosterNames=new Map(r.slots.map(s=>[s.id,name(s.id)]));
+  if(!old)return;
+  let text='';
+  for(const [id,n] of now)if(!old.has(id))text=n+' 加入房间';
+  for(const [id,n] of old)if(!now.has(id))text=n+' 已离开房间';
+  if(!text)for(const [id,n] of now)if(old.get(id).split('·')[0]!==n.split('·')[0]){text=old.get(id)+' 更名为 '+n;break}
+  if(!text)return;
+  r.roomNotice={text,until:performance.now()+2650};
+  clearTimeout(r.noticeTimer);
+  r.noticeTimer=setTimeout(()=>{if(room===r&&r.stage==='room'){r.roomNotice=null;refresh()}},2700)
+ }
+ function logEvent(r,text,ink){
+  const entries=r.events||(r.events=[]);
+  entries.unshift({text,ink,when:performance.now()});
+  if(entries.length>6)entries.pop();
+  if(dialog==='pause'){
+   const panel=document.querySelector('#netMenu .netHistory');
+   if(panel){
+    const expanded=panel.open;
+    panel.outerHTML=archive(r);
+    if(expanded)document.querySelector('#netMenu .netHistory').open=true
+   }
+  }
+ }
+ function showReport(r,m){
+  if(!validId(m.who)||!r.slots.some(s=>s.id===m.who))return;
+  const actor=name(m.who);
+  let text='';
+  if(m.kind==='lost')text=actor+' 暂时掉线';
+  if(m.kind==='back')text=actor+' 已重连';
+  if(m.kind==='left')text=actor+' 已离开';
+  if(m.kind==='switch')text=actor+' 换用 '+guns[weapon(m.gun)].name;
+  if(text)logEvent(r,text,m.kind==='lost'?gold:green)
+ }
+ function report(r,kind,who){
+  if(!r.host||room!==r||!validId(who)||r.stage!=='play')return;
+  const m={k:'feed',round:r.round,kind,who,gun:kind==='switch'?r.actors.get(who)?.gun:undefined};
+  showReport(r,m);send(m)
+ }
+ function logKill(r,m){
+  const attacker=validId(m.by)?name(m.by):m.boss?'港督':'守卫';
+  const victim=m.mob?(game.guards[m.to]?.boss?'港督':'守卫'):validId(m.to)?name(m.to):'对手';
+  logEvent(r,attacker+(m.head?' 爆头击败 ':' 击败 ')+victim,m.by===r.id?gold:!m.mob&&m.to===r.id?red:green)
+ }
+ function archive(r){
+  if(!r.events?.length)return '';
+  return '<details class="netHistory"><summary>对局播报 · '+r.events[0].text+'</summary><ol>'+r.events.map(e=>'<li>'+e.text+'</li>').join('')+'</ol></details>'
+ }
+ function drawFeed(c,w,h,txt,rect,r){
+  const events=r.events;
+  if(!events?.length)return;
+  const now=performance.now(),small=h<530||w<750,compact=h<365||w<670;
+  const size=compact?11:small?12:14,step=size+9,limit=compact?2:3;
+  const x=w-screenInfo.right-(small?12:24),y=screenInfo.top+(compact?55:small?63:80);
+  c.save();
+  for(let i=0;i<limit&&i<events.length;i++){
+   const e=events[i],age=now-e.when;
+   if(age>4350)break;
+   if(e.size!==size){
+    c.font='bold '+size+'px Arial,"PingFang SC",sans-serif';
+    e.width=Math.ceil(c.measureText(e.text).width)+18;e.size=size
+   }
+   const width=Math.min(e.width,w*.45),top=y+i*step;
+   c.globalAlpha=Math.min(1,(4350-age)/600)*(1-i*.13);
+   rect(x-width,top,width,step-2,'#061723da');rect(x-3,top,3,step-2,e.ink);
+   c.save();c.translate(x-9,top+step/2-1);c.scale((width-18)/(e.width-18),1);
+   txt(e.text,0,0,size,white,'right');c.restore()
+  }
+  c.restore()
+ }
+
  const actions=(id,text,style='')=>'<button id="'+id+'" class="netBtn '+style+'">'+text+'</button>';
  const validId=i=>Number.isInteger(i)&&i>=0&&i<max;
  const weapon=i=>Number.isInteger(i)&&guns[i]?i:0;
@@ -838,6 +962,7 @@ const lan=(()=>{
    '<div class="netActions">'+actions('hostRoom','创建房间','netGold')+actions('joinRoom','输入房间号')+'</div></section>'+
    '<section class="listPane"><div class="listTitle"><b>公开房间 <span id="roomTotal"></span></b><button id="scanRooms">刷新</button></div><div id="roomList" aria-live="polite"></div></section></div>'+
    '<p class="netFoot">公开房间对所有玩家可见。对局优先直连，其他参与者可能看到你的网络地址。</p>');
+  nickButton();
   const choose=m=>{selection=m;for(const id of ['pve','pvp'])$(id).setAttribute('aria-pressed',String(id===m))};
   const access=v=>{isOpen=v;$('publicRoom').setAttribute('aria-pressed',String(v));$('codeRoom').setAttribute('aria-pressed',String(!v))};
   choose(selection);access(isOpen);
@@ -883,7 +1008,7 @@ const lan=(()=>{
  async function create(host,code='',expected=''){
   online();if(!net||room)return;
   const r=room={host,id:host?0:-1,code,public:host&&isOpen,mode:selection,stage:'room',peers:new Map(),slots:[],links:new Set(),actors:new Map(),round:0,clock:0,last:performance.now(),expected,disconnected:false};
-  if(host)r.slots=[{id:0,gun:pref.gun,ready:true}];
+  if(host)r.slots=[{id:0,nick,gun:pref.gun,ready:true}];
   board(host?'创建房间':'加入房间','<p>正在连接'+(host?'联机服务':'房间 '+code)+'…</p>'+actions('cancelNet','取消'));
   $('cancelNet').onclick=()=>home();
   r.timer=setInterval(()=>{
@@ -895,12 +1020,8 @@ const lan=(()=>{
     r.disconnected=!net.ready;refresh()
    }
    if(!r.host&&r.id>=0&&!r.slots.length&&now-r.joinAt>13000)return leave('入房未完成，请重新加入');
-   if(r.host){
-    for(const [id,peer] of r.peers)if(room===r&&now-peer.last>20000)drop(r,id);
-    send({k:'ping'})
-   }else if(now-r.last>23000)return leave('房主连接超时，请重新加入');
    if(room===r&&r.stage==='load'&&now-r.loadingAt>75000)leave('部署超时，请重新组队')
-  },2000);
+  },800);
   try{await net.enter(r)}catch{if(room===r)leave('连接失败，请检查网络后重试')}
  }
  function dispose(){
@@ -926,7 +1047,7 @@ const lan=(()=>{
  // The lobby uses short-lived public announcements. Frames and SDP use per-peer
  // ephemeral keys, with RTC data channels preferred for high-frequency input.
  function network(){
-  const root='breakwater-ops/v19-1/',lobbyTopic=root+'rooms',bus=new Map(),list=new Map();
+  const root='breakwater-ops/v20-1/',lobbyTopic=root+'rooms',bus=new Map(),list=new Map();
   const enc=new TextEncoder(),dec=new TextDecoder(),sub=crypto.subtle;
   const b64=v=>btoa(String.fromCharCode(...new Uint8Array(v)));
   const raw=v=>Uint8Array.from(atob(v),c=>c.charCodeAt(0));
@@ -970,7 +1091,7 @@ const lan=(()=>{
    if(typeof pub!=='string'||pub.length!==88||!idOK(id)||id===my.id||await digest(pub)!==id)throw Error('invalid identity');
    const key=await sub.importKey('raw',raw(pub),{name:'ECDH',namedCurve:'P-256'},false,[]);
    const aes=await sub.deriveKey({name:'ECDH',public:key},my.priv,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-   return {tag:id,pub,aes,c,last:performance.now(),out:0,incoming:0,queued:Promise.resolve(),writing:Promise.resolve(),slow:0}
+   return {tag:id,pub,aes,c,last:performance.now(),out:0,incoming:0,queued:Promise.resolve(),slow:0,epoch:0,attempts:0,nextRTC:Infinity,cmd:0,applied:0,hold:new Map(),pending:new Map(),fx:0,maxFx:0,seen:new Set(),shots:new Map(),probed:-2000,directAt:-5000}
   }
   function knock(c){
    const r=arrival;
@@ -999,32 +1120,148 @@ const lan=(()=>{
    return [...bus.values()].find(c=>c.up)
   }
 
-  function sendOne(p,m){
-   if(stopped||!my)return;
-   const direct=p.ch?.readyState==='open'&&p.pc?.iceConnectionState!=='disconnected';
-   if(direct&&m.k!=='signal'){
-    if(p.ch.bufferedAmount<98304)try{p.ch.send(JSON.stringify(m));return}catch{}
-    if(!m.force&&(m.k==='pos'||m.k==='world'))return
-   }
-   const stream=!m.force&&(m.k==='pos'||m.k==='world');
-   if(stream){
-    const t=performance.now();
-    if(t-p.slow<(m.k==='world'?115:82)&&p.lastPause===m.pause)return;
-    p.lastPause=m.pause;p.slow=t
-   }
-   const frame=JSON.stringify({n:++p.out,m});
-   p.writing=p.writing.then(async()=>{
-    const c=route(p);if(!c||stopped||stream&&c.conn.stream?.socket?.bufferedAmount>96000)return;
-    const iv=crypto.getRandomValues(new Uint8Array(12));
-    const cipher=await sub.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(my.id+p.tag)},p.aes,enc.encode(frame));
-    const first=m.k==='hello'||m.k==='refuse';
-    publish(c,root+'in/'+p.tag,{f:my.id,key:first?my.pub:undefined,iv:b64(iv),box:b64(cipher)},!stream&&m.k!=='ping'&&m.k!=='pong')
-   }).catch(()=>{})
+
+  // The three independent sequences prevent old movement from blocking a
+  // trigger pull or a room command. Only ordered commands live across outages.
+  const motion=m=>m.k==='pos'||(m.k==='world'&&!m.force);
+  const event=m=>m.k==='shot'||m.k==='hit'&&!m.dead;
+  function direct(p){
+   return p.ch?.readyState==='open'&&!['failed','disconnected','closed'].includes(p.pc?.iceConnectionState)&&performance.now()-(p.directAt||0)<2400
   }
+  function wire(p,packet,backup=false){
+   if(stopped||!my)return;
+   const {m}=packet,fast=motion(m);
+   const ch=fast?p.motion:p.ch;
+   const rawText=JSON.stringify(packet);
+   if(m.k!=='signal'&&ch?.readyState==='open'&&(direct(p)||m.k==='pulse'||m.k==='echo'||!route(p))){
+    try{
+     if(ch.bufferedAmount<(fast?14000:64000)){ch.send(rawText);if(!backup)return}
+     else if(fast)return
+    }catch{}
+   }
+   const c=route(p);if(!c)return;
+   // Don't replay buffered positions into a congested phone connection.
+   if(fast&&((c.conn.stream?.socket?.bufferedAmount||0)>32000||p.encoding))return;
+   if(fast)p.encoding=true;
+   const iv=crypto.getRandomValues(new Uint8Array(12));
+   const aad=enc.encode(my.id+p.tag);
+   sub.encrypt({name:'AES-GCM',iv,additionalData:aad},p.aes,enc.encode(rawText)).then(cipher=>{
+    if(stopped||fast&&Date.now()-packet.at>250)return;
+    const first=m.k==='hello'||m.k==='refuse';
+    const msg={f:my.id,key:first?my.pub:undefined,iv:b64(iv),box:b64(cipher)};
+    const emit=b=>publish(b,root+'in/'+p.tag,msg,!!packet.cmd||m.k==='hit'||m.k==='bye'||m.k==='refuse');
+    if(backup)each(emit);else emit(c)
+   }).catch(()=>{}).finally(()=>{if(fast)p.encoding=false})
+  }
+  function sendOne(p,m){
+   if(stopped||!my||closing&&m.k!=='bye')return;
+   const t=performance.now(),packet={at:Date.now(),m};
+   if(motion(m)){
+    if(!direct(p)){
+     const interval=m.k==='world'?(p.rtt>450?110:76):(p.rtt>450?85:57);
+     if(t-p.slow<interval&&p.lastPause===m.pause)return;
+     p.lastPause=m.pause;p.slow=t
+    }
+    packet.frame=++p.out
+   }else if(event(m)){
+    packet.fx=++p.fx;
+    if(m.k==='shot')p.shots.set(packet.fx,{packet,t})
+   }else if(!['refuse','bye','pulse','echo','ack'].includes(m.k)){
+    if(p.pending.size>=96){drop(arrival,p.num);return}
+    // Freeze a copy: subsequent roster/weapon changes must not alter retries.
+    packet.cmd=++p.cmd;packet.m=JSON.parse(JSON.stringify(m));
+    p.pending.set(packet.cmd,{packet,t,tries:0})
+   }
+   wire(p,packet,m.k==='bye')
+  }
+  function acknowledge(p,cmd,fx){wire(p,{at:Date.now(),m:{k:'ack',cmd,fx}})}
+  function acceptPacket(p,packet,via){
+   const r=arrival;
+   if(!r||room!==r||r.peers.get(p.num)!==p||!packet||!Number.isFinite(packet.at)||!packet.m||typeof packet.m.k!=='string')return;
+   const {m,cmd,fx,frame}=packet,t=performance.now(),delay=Date.now()-packet.at;
+   p.floor=Math.min(p.floor??delay,delay);
+   if(!cmd&&m.k!=='bye'&&delay-p.floor>1500)return;
+   if(via){if(!p.c?.up||p.c===via||t-p.last>1200||p.lost)p.c=via}
+   else p.directAt=t;
+   if(!r.host)r.last=t;
+   p.last=t;
+   if(p.lost)recovered(r,p);
+   if(m.k==='ack'){
+    if(Number.isSafeInteger(m.cmd)&&m.cmd<=p.cmd)for(const n of p.pending.keys())if(n<=m.cmd)p.pending.delete(n);
+    if(Number.isSafeInteger(m.fx))p.shots.delete(m.fx);
+    return
+   }
+   if(m.k==='pulse'){
+    if(!Number.isFinite(m.ts)||t-(p.echoAt||-1000)<180)return;
+    p.echoAt=t;wire(p,{at:Date.now(),m:{k:'echo',ts:m.ts}},!!via&&!direct(p)&&t-(p.directAt||0)>2400&&p.ch?.readyState==='open');return
+   }
+   if(m.k==='echo'){
+    const dt=t-m.ts;
+    if(Number.isFinite(dt)&&dt>=0&&dt<4000&&m.ts===p.pulseAt){
+     p.rtt=p.rtt==null?dt:p.rtt*.65+dt*.35;p.pulseAt=-1
+    }
+    return
+   }
+   if(m.k==='bye')return drop(r,p.num);
+   if(motion(m)){
+    if(!Number.isSafeInteger(frame)||frame<=p.incoming||delay-p.floor>750)return;
+    p.incoming=frame;return dispatch(p,m)
+   }
+   if(event(m)){
+    if(!Number.isSafeInteger(fx)||fx<1)return;
+    if(m.k==='shot')acknowledge(p,undefined,fx);
+    if(p.seen.has(fx)||fx<=p.maxFx-96||delay-p.floor>650)return;
+    p.maxFx=Math.max(p.maxFx,fx);p.seen.add(fx);
+    if(p.seen.size>128)for(const n of p.seen)if(n<=p.maxFx-96)p.seen.delete(n);
+    return dispatch(p,m)
+   }
+   if(!Number.isSafeInteger(cmd)||cmd<=0||cmd>p.applied+96)return;
+   if(cmd>p.applied)p.hold.set(cmd,m);
+   while(p.hold.has(p.applied+1)&&room===r){
+    const next=p.hold.get(++p.applied);p.hold.delete(p.applied);dispatch(p,next)
+   }
+   acknowledge(p,p.applied)
+  }
+  function service(r,p,t,urgent=false){
+   if(room!==r||!r.connected)return;
+   const gap=t-p.last;
+   if(gap>(r.host&&!r.slots.some(s=>s.id===p.num)?16000:45000)){
+    if(r.host)drop(r,p.num);else leave('连接中断超过 45 秒，请重新加入');
+    return
+   }
+   if(gap>3200&&!p.lost)stalled(r,p);
+   if(urgent||t-p.probed>(gap>1800?750:1350)){
+    p.probed=p.pulseAt=t;
+    wire(p,{at:Date.now(),m:{k:'pulse',ts:t}},urgent||gap>1650||p.ch?.readyState==='open'&&!direct(p))
+   }
+   const retry=Math.min(1400,Math.max(380,(p.rtt||230)*1.65));
+   for(const job of p.pending.values()){
+    if(!urgent&&t-job.t<Math.min(2500,retry*(1+job.tries*.45)))continue;
+    job.tries++;job.t=t;wire(p,job.packet,true)
+   }
+   for(const [id,job] of p.shots){
+    if(t-job.t>650||p.lost)p.shots.delete(id);
+    else if(!job.tried&&t-job.t>Math.min(340,Math.max(110,(p.rtt||185)*1.2))){
+     job.tried=true;wire(p,job.packet)
+    }
+   }
+   if(r.host&&r.slots.some(s=>s.id===p.num)&&!p.lost&&!direct(p)&&t>p.nextRTC&&p.attempts<4)startRTC(r,p)
+  }
+  function pump(urgent=false){
+   const r=arrival;if(!r||room!==r||closing)return;
+   const t=performance.now();
+   for(const p of r.peers.values())service(r,p,t,urgent)
+  }
+  const tick=setInterval(pump,120);
+  const wake=()=>{if(!document.hidden&&!closing){pump(true);if(!arrival)find()}};
+  window.addEventListener('online',wake);
+  document.addEventListener('visibilitychange',wake);
+  function channel(p,packet){acceptPacket(p,packet,null)}
+
   function dispatch(p,m){
    const r=arrival;if(!r||room!==r||!m||typeof m.k!=='string'||r.peers.get(p.num)!==p)return;
    if(m.k==='bye')return drop(r,p.num);
-   if(m.k==='signal')return signal(r,p,m).catch(()=>{p.pc?.close()});
+   if(m.k==='signal')return signal(r,p,m).catch(()=>{if(p.epoch===m.epoch)unlink(r,p)});
    const before=r.slots.length;
    receive(r,p.num,m);
    if(r.host&&m.k==='hello'&&r.slots.length>before){startRTC(r,p)}
@@ -1043,15 +1280,13 @@ const lan=(()=>{
    p.queued=p.queued.then(async()=>{
     const bytes=await sub.decrypt({name:'AES-GCM',iv:raw(m.iv),additionalData:enc.encode(p.tag+my.id)},p.aes,raw(m.box));
     if(stopped||room!==r)return;
-    const {n,m:packet}=JSON.parse(dec.decode(bytes));
-    if(!Number.isSafeInteger(n)||n<=p.incoming)return;
-    p.incoming=n;p.c=c;
+    const message=JSON.parse(dec.decode(bytes)),packet=message.m;
     if(!r.host&&!r.connected){
      if(packet.k==='refuse')return leave(packet.why==='full'?'房间已满':'本局已经开战');
      if(packet.k!=='hello'||packet.v!==version||!validId(packet.id)||!packet.id)return;
      r.connected=true;r.joinAt=performance.now();r.peers.set(0,p);routes.set(p.tag,p)
     }
-    dispatch(p,packet)
+    acceptPacket(p,message,c)
    }).catch(()=>{})
   }
   function subscribe(c,topic,done){
@@ -1069,16 +1304,16 @@ const lan=(()=>{
   function connect(url){
    if(stopped||closing||bus.has(url))return;
    const c={up:false};bus.set(url,c);
-   const conn=c.conn=window.mqtt.connect(url,{clientId:'bw'+token().slice(0,19),protocolVersion:4,keepalive:28,reconnectPeriod:5500,connectTimeout:13500,resubscribe:false,queueQoSZero:false,clean:true,manualConnect:true});
+   const conn=c.conn=window.mqtt.connect(url,{clientId:'bw'+token().slice(0,19),protocolVersion:4,keepalive:15,reconnectPeriod:1300,connectTimeout:10000,resubscribe:false,queueQoSZero:false,clean:true,manualConnect:true});
    conn.on('error',()=>{});
    conn.on('connect',async()=>{
     my=await readyKeys;if(stopped)return;
     subscribe(c,[lobbyTopic,root+'in/'+my.id],()=>{
      c.up=true;listRooms();
-     if(arrival)locate(c);else publish(c,lobbyTopic,{q:1})
+     if(arrival){locate(c);pump(true)}else publish(c,lobbyTopic,{q:1})
     })
    });
-   conn.on('close',()=>{c.up=false;if(!stopped)listRooms()});
+   conn.on('close',()=>{c.up=false;if(!closing){listRooms();pump(true)}});
    conn.on('message',(topic,payload,packet)=>{
     if(stopped||closing||payload.length>30000||packet.retain)return;
     try{
@@ -1098,7 +1333,8 @@ const lan=(()=>{
   }
   function forget(p){if(p)routes.delete(p.tag)}
   function close(){
-   if(closing)return;closing=true;clearInterval(timer);
+   if(closing)return;closing=true;clearInterval(timer);clearInterval(tick);
+   window.removeEventListener('online',wake);document.removeEventListener('visibilitychange',wake);
    if(arrival){announce(true);for(const p of arrival.peers.values())sendOne(p,{k:'bye'})}
    setTimeout(()=>{stopped=true;for(const c of bus.values())c.conn.end(true);bus.clear()},450)
   }
@@ -1110,51 +1346,97 @@ const lan=(()=>{
   },1000);
   connect('wss://broker.emqx.io:8084/mqtt');
   setTimeout(()=>{if(!closing)connect('wss://test.mosquitto.org:8081/mqtt')},1800);
-  return {list,find,enter,close,send:sendOne,announce,forget,get ready(){return [...bus.values()].some(c=>c.up)},get slow(){return Date.now()-since>6000}}
+  return {channel,list,find,enter,close,send:sendOne,announce,forget,get ready(){return [...bus.values()].some(c=>c.up)},get slow(){return Date.now()-since>6000}}
  }
 
 
- function attach(r,p,ch){
-  if(ch.label!=='ops'||p.ch){ch.close();return}
-  p.ch=ch;
+
+ function stalled(r,p){
+  p.lost=true;
+  if(r.host){
+   const slot=r.slots.find(s=>s.id===p.num);
+   if(slot){
+    slot.lost=true;slot.paused=false;
+    if(r.stage==='play'){report(r,'lost',p.num);snapshot(true)}
+    if(r.stage==='room')roster()
+   }
+  }else{
+   r.realign=true;
+   if(r.stage==='play'){clearInput();if(state==='playing')gyro.play()}
+   if(r.stage==='room')refresh()
+  }
+ }
+ function recovered(r,p){
+  p.lost=false;p.probed=-2000;p.attempts=0;p.nextRTC=performance.now()+1800;p.rtt=null;
+  if(r.host){
+   const slot=r.slots.find(s=>s.id===p.num);
+   if(slot)delete slot.lost;
+   if(r.stage==='room')roster();
+   if(r.stage==='play'){report(r,'back',p.num);snapshot(true)}
+  }else{
+   if(r.stage==='play'){r.realign=true;send({k:'pause',round:r.round,value:state==='paused'})}
+   if(r.stage==='room')refresh()
+  }
+ }
+ function linkText(r){
+  let rtt=0,lost=0,relayed=false;
+  for(const p of r.peers.values()){
+   if(p.lost){lost++;continue}
+   if(p.rtt)rtt=Math.max(rtt,p.rtt);
+   if(!p.ch||p.ch.readyState!=='open'||performance.now()-(p.directAt||0)>2400)relayed=true
+  }
+  if(lost)return [r.host?lost+' 人重连中':'正在重连…',gold];
+  return [rtt?(relayed?'转发 ':'直连 ')+Math.round(rtt)+' ms':'测量延迟…',rtt>300?red:rtt>140?gold:green]
+ }
+ function attach(r,p,ch,pc){
+  const field=ch.label==='ops'?'ch':ch.label==='motion'?'motion':'';
+  if(!field||p[field]||p.pc!==pc){ch.close();return}
+  p[field]=ch;
+  ch.onopen=()=>{if(field==='ch'&&p.pc===pc){p.directAt=performance.now();p.probed=-2000;p.rtt=null}};
   ch.onmessage=e=>{
-   if(room!==r||r.peers.get(p.num)!==p||typeof e.data!=='string'||e.data.length>20000)return;
-   try{
-    const m=JSON.parse(e.data);
-    if(m.k==='bye')return drop(r,p.num);
-    if(m.k!=='signal')receive(r,p.num,m)
-   }catch{}
+   if(room!==r||p.pc!==pc||r.peers.get(p.num)!==p||typeof e.data!=='string'||e.data.length>20000)return;
+   try{net?.channel(p,JSON.parse(e.data))}catch{}
   };
-  ch.onclose=()=>{if(p.ch===ch)p.ch=null};
+  ch.onclose=()=>{if(p[field]===ch)p[field]=null};
   ch.onerror=()=>ch.close()
  }
+ function unlink(r,p){
+  const pc=p.pc;p.pc=p.ch=p.motion=null;p.directAt=-5000;
+  if(pc){r.links.delete(pc);pc.close()}
+ }
  function link(r,p){
+  unlink(r,p);
   const pc=p.pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
   r.links.add(pc);
-  pc.ondatachannel=e=>attach(r,p,e.channel);
-  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'){pc.close();p.ch=null}};
+  pc.ondatachannel=e=>attach(r,p,e.channel,pc);
+  pc.onconnectionstatechange=()=>{if(p.pc===pc&&pc.connectionState==='failed'){unlink(r,p);p.nextRTC=Math.min(p.nextRTC,performance.now()+3000)}};
   return pc
  }
- async function describe(r,p,desc){
-  const pc=p.pc;await pc.setLocalDescription(desc);
+ async function describe(r,p,pc,desc){
+  await pc.setLocalDescription(desc);
   if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
-   const timer=setTimeout(resolve,2800);
+   const timer=setTimeout(resolve,1800);
    pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);resolve()}}
   });
-  if(room===r&&r.peers.get(p.num)===p&&pc.localDescription)net.send(p,{k:'signal',sdp:pc.localDescription.sdp})
+  if(room===r&&r.peers.get(p.num)===p&&pc===p.pc&&pc.localDescription)net.send(p,{k:'signal',epoch:p.epoch,sdp:pc.localDescription.sdp})
  }
  async function startRTC(r,p){
+  if(!window.RTCPeerConnection){p.nextRTC=Infinity;return}
+  p.attempts++;p.nextRTC=performance.now()+Math.min(60000,14000*p.attempts);
+  const epoch=++p.epoch;
   try{
-   const pc=link(r,p);attach(r,p,pc.createDataChannel('ops'));
-   await describe(r,p,await pc.createOffer())
-  }catch{p.pc?.close()}
+   const pc=link(r,p);attach(r,p,pc.createDataChannel('ops',{ordered:false}),pc);
+   attach(r,p,pc.createDataChannel('motion',{ordered:false,maxRetransmits:0}),pc);
+   await describe(r,p,pc,await pc.createOffer())
+  }catch{if(p.epoch===epoch)unlink(r,p)}
  }
  async function signal(r,p,m){
-  if(p.signaled||typeof m.sdp!=='string'||m.sdp.length>10000||!/^m=application /m.test(m.sdp)||/^m=(?!application )/m.test(m.sdp))return;
-  p.signaled=true;
+  if(!Number.isSafeInteger(m.epoch)||m.epoch<1||typeof m.sdp!=='string'||m.sdp.length>10000||!/^m=application /m.test(m.sdp)||/^m=(?!application )/m.test(m.sdp))return;
+  if(r.host?m.epoch!==p.epoch||!p.pc||p.answered===m.epoch:m.epoch<=p.epoch)return;
+  p.answered=p.epoch=m.epoch;
   const pc=r.host?p.pc:link(r,p);
   await pc.setRemoteDescription({type:r.host?'answer':'offer',sdp:m.sdp});
-  if(!r.host)await describe(r,p,await pc.createAnswer())
+  if(!r.host&&p.pc===pc)await describe(r,p,pc,await pc.createAnswer())
  }
 
  function accept(r,id,peer){
@@ -1166,13 +1448,14 @@ const lan=(()=>{
   if(room!==r||!r.peers.has(id))return;
   const peer=r.peers.get(id);net?.forget(peer);r.peers.delete(id);peer.pc?.close();if(peer.pc)r.links.delete(peer.pc);
   if(!r.host)return leave('房主已离开，连接结束');
+  if(r.slots.some(s=>s.id===id))report(r,'left',id);
   r.slots=r.slots.filter(p=>p.id!==id);
   if(r.stage==='room'){roster();return}
   if(r.stage==='over'){if(r.slots.length>=2)rematch();else{info('其他玩家已离开，请返回大厅');if($('again'))$('again').disabled=true}return}
   const a=r.actors.get(id);if(a){a.gone=true;a.hp=0;hideActor(a)}
   if(r.slots.length<2)return leave('其他玩家已离开，本局结束');
   if(r.stage==='load')beginIfReady();
-  if(r.stage==='play'){msg(name(id)+' 已离开');snapshot()}
+  if(r.stage==='play')snapshot()
  }
 
  function lounge(){
@@ -1180,6 +1463,7 @@ const lan=(()=>{
   board(label(r.mode),'<div class="netMeta"><b>房间　<span id="roomNumber">'+r.code+'</span></b>'+(host?actions('visibility',r.public?'公开房间 ▾':'仅凭房号 ▾'):'')+'<span id="netCount"></span></div>'+
    '<div id="netSlots"></div><div id="netGuns">'+guns.map((g,i)=>'<button data-kit="'+i+'">'+g.name+'</button>').join('')+'</div>'+
    '<div class="netActions">'+actions('addPeer','扫码加入')+actions('netGo',host?'开始行动':'准备','netGold')+'</div>');
+  nickButton();
   if(host)$('visibility').onclick=()=>{
    isOpen=r.public=!r.public;
    $('visibility').textContent=r.public?'公开房间 ▾':'仅凭房号 ▾';
@@ -1204,17 +1488,20 @@ const lan=(()=>{
   };
   refresh()
  }
- const canStart=r=>r.slots.length>=2&&r.slots.every(s=>s.ready);
+ const canStart=r=>r.slots.length>=2&&r.slots.every(s=>s.ready&&!s.lost);
  function refresh(){
   const r=room;if(!$('netSlots')||r.stage!=='room')return;
   const me=r.slots.find(s=>s.id===r.id);if(!me)return;
+  rosterNote(r);
   $('netCount').textContent=r.slots.length+' / '+max+' 人';
-  $('netSlots').innerHTML=r.slots.map(s=>'<div class="'+(s.id===r.id?'self':'')+'"><b>'+(s.id===0?'房主':name(s.id))+(s.id===r.id?' · 我':'')+'</b><span>'+guns[s.gun].name+'</span><em>'+(s.ready?'就绪':'等待')+'</em></div>').join('');
+  $('netSlots').innerHTML=r.slots.map(s=>'<div class="'+(s.id===r.id?'self':'')+'">'+slotTitle(s,r)+'<span>'+guns[s.gun].name+'</span><em>'+(s.lost?'重连':s.ready?'就绪':'等待')+'</em></div>').join('');
   for(const b of $('netGuns').children)b.setAttribute('aria-pressed',String(+b.dataset.kit===me.gun));
   if($('addPeer'))$('addPeer').disabled=r.slots.length>=max;
-  $('netGo').disabled=r.host&&!canStart(r);
+  $('netGo').disabled=r.host?!canStart(r):!!r.peers.get(0)?.lost;
   if(!r.host)$('netGo').textContent=me.ready?'取消准备':'准备';
+  if(r.peers.get(0)?.lost)return info('正在恢复连接，房间为你保留 45 秒');
   if(r.disconnected)return info('房间服务正在重连，已直连的玩家可继续游戏');
+  if(r.roomNotice?.until>performance.now())return info(r.roomNotice.text);
   info(r.host?(canStart(r)?'全员就绪，房主可以开始行动':r.slots.length===1?(r.public?'已公开，其他玩家可从列表加入':'未公开，队友可扫码或输入房号加入'):'等待其他玩家准备'):(me.ready?'等待房主开始，请保持此页在前台':'选择武器后点准备，武器仅本局生效'))
  }
  function roster(){
@@ -1227,26 +1514,26 @@ const lan=(()=>{
    const p=r.peers.get(id);if(!p)return;p.last=performance.now();
    let slot=r.slots.find(s=>s.id===id);
    if(r.stage==='room'){
-    if(m.k==='hello'&&!slot&&m.v===version){r.slots.push({id,gun:weapon(m.gun),ready:false});return roster()}
+    if(m.k==='hello'&&!slot&&m.v===version){r.slots.push({id,nick:cleanNick(m.nick),gun:weapon(m.gun),ready:false});return roster()}
     if(!slot)return;
+    if(m.k==='nick'&&cleanNick(m.nick)&&slot.nick!==m.nick){slot.nick=m.nick;roster()}
     if(m.k==='kit'){slot.gun=weapon(m.gun);slot.ready=false;roster()}
     if(m.k==='ready'){slot.ready=!slot.ready;roster()}
     return
    }
    if(!slot||m.round!==r.round)return;
+   if(m.k==='switch'&&r.stage==='play'){
+    const actor=r.actors.get(id);
+    if(actor&&actor.life===m.life)return hostSwitch(r,actor,m.gun);
+    return send({k:'denied',round:r.round},id)
+   }
    if(m.k==='loaded'&&r.stage==='load'){slot.loaded=true;beginIfReady()}
-   if(m.k==='pause'){slot.paused=!!m.value;if(r.stage==='play')snapshot();return}
+   if(m.k==='pause'){slot.paused=!!m.value;if(r.stage==='play')snapshot(true);return}
    if(m.k==='again'&&r.stage==='over'){slot.again=true;return rematch()}
    if(r.stage!=='play')return;
    const a=r.actors.get(id);
    if(!a||a.gone||a.hp<=0||a.life!==m.life||slot.paused||frozen())return;
-   if(m.k==='pos'||m.k==='shot'){
-    if(!validPose(m.p))return;
-    const elapsed=clamp(r.clock-a.moved,0,.65);
-    if(Math.hypot(a.x-m.p[0],a.z-m.p[1])>elapsed*9+1.4||occupied(m.p[0],m.p[1],m.p[4],.31))return;
-    setPose(a,m.p);a.moved=r.clock;
-    if(m.k==='shot'&&Number.isFinite(m.yaw)&&Number.isFinite(m.pitch)&&Math.abs(wrap(m.yaw-a.yaw))<.08&&Math.abs(m.pitch-a.pitch)<.08)resolveShot(a,m.yaw,m.pitch)
-   }
+   if(m.k==='pos'||m.k==='shot')acceptInput(r,a,m);
    if(m.k==='med')heal(a)
   }else{
    if(id!==0)return;
@@ -1254,8 +1541,9 @@ const lan=(()=>{
    if(m.k==='ping')return send({k:'pong'});
    if(m.k==='hello'&&r.id===-1&&validId(m.id)&&m.id>0){
     if(m.v!==version)return leave('请先更新到相同游戏版本');
-    r.id=m.id;r.code=r.code||'';return send({k:'hello',gun:pref.gun,v:version})
+    r.id=m.id;r.code=r.code||'';return send({k:'hello',nick,gun:pref.gun,v:version})
    }
+   if(m.k==='feed'&&m.round===r.round&&r.stage==='play'){showReport(r,m);return}
    if(m.k==='roster'&&r.stage==='room'&&validSlots(m.slots)&&m.slots.some(s=>s.id===r.id)){
     r.mode=m.mode==='pvp'?'pvp':'pve';r.slots=m.slots;
     if($('netSlots'))refresh();else if(!$('roomQR'))lounge();return
@@ -1264,14 +1552,15 @@ const lan=(()=>{
     r.slots=m.slots;r.round=m.round;return deploy(r)
    }
    if(m.round!==r.round)return;
-   if(m.k==='begin'&&r.stage==='load'&&r.localReady){r.stage='play';r.clock=0;return}
+   if((m.k==='gear'||m.k==='denied')&&r.stage==='play')return gearUpdate(r,m);
+   if(m.k==='begin'&&r.stage==='load'&&r.localReady){r.stage='play';r.clock=0;logEvent(r,label(r.mode)+'　行动开始',gold);return}
    if(m.k==='world'&&r.stage==='play')applyWorld(r,m);
    if(m.k==='hit'&&r.stage==='play')feedback(m);
    if(m.k==='done'&&r.stage==='play'&&['clear','wipe','time','score'].includes(m.why))results(m.why)
   }
  }
  function startRound(r){
-  r.round++;r.slots=r.slots.map(({id,gun})=>({id,gun,ready:true}));
+  r.round++;r.slots=r.slots.map(({id,nick,gun})=>({id,nick,gun,ready:true}));
   net.announce(true);
   for(const [id,p] of r.peers)if(!r.slots.some(s=>s.id===id)){
    net.send(p,{k:'bye'});net.forget(p);r.peers.delete(id)
@@ -1279,8 +1568,8 @@ const lan=(()=>{
   send({k:'start',slots:r.slots,round:r.round});deploy(r)
  }
  function deploy(r){
-  r.stage='load';r.loadingAt=performance.now();r.localReady=false;r.clock=0;r.next=0;r.playersPaused=false;r.actors.clear();
-  r.gun=r.slots.find(s=>s.id===r.id).gun;
+  r.events=[];r.stage='load';r.loadingAt=performance.now();r.localReady=false;r.clock=0;r.next=0;r.playersPaused=false;r.actors.clear();
+  r.pendingGun=null;r.gun=r.slots.find(s=>s.id===r.id).gun;
   r.limit=r.mode==='pvp'?300:480;
   document.body.classList.add('lanPlaying');launchAction()
  }
@@ -1293,21 +1582,66 @@ const lan=(()=>{
  }
  function beginIfReady(){
   const r=room;if(!r.localReady||!r.slots.every(s=>s.loaded)||r.stage!=='load')return;
-  r.stage='play';send({k:'begin',round:r.round});snapshot()
+  r.stage='play';logEvent(r,label(r.mode)+'　行动开始',gold);send({k:'begin',round:r.round});snapshot()
  }
  function pauseLocal(value){
   const r=room;if(!r||r.stage==='over'||r.stage==='room')return;
   if(r.host)r.slots[0].paused=value;else send({k:'pause',round:r.round,value});
-  if(r.host&&r.stage==='play')snapshot()
+  if(r.host&&r.stage==='play')snapshot(true)
  }
  function frozen(){
-  const r=room;return r.stage!=='play'||(r.host?r.slots.some(s=>s.paused):r.playersPaused)
+  const r=room;return r.stage!=='play'||(r.host?r.slots.some(s=>s.paused&&!s.lost):r.playersPaused||r.peers.get(0)?.lost||r.realign)
  }
+
+ function switchGun(i){
+  const r=room,actor=r.actors.get(r.id);
+  if(!actor?.hp||r.stage!=='play'||r.peers.get(0)?.lost||r.realign||r.pendingGun!=null){
+   $('swapHint').textContent=!actor?.hp?'复活后可以换枪':'正在同步，请稍候';return
+  }
+  if(r.host)return hostSwitch(r,actor,i);
+  r.pendingGun=i;
+  $('swapHint').textContent='正在同步换枪…';
+  send({k:'switch',round:r.round,life:actor.life,gun:i})
+ }
+ function remoteKit(a){
+  const e=a.mesh;if(!e)return;
+  const z=[1,.77,1.22][a.gun];
+  e.gun.scale.z=e.simpleGun.scale.z=z;e.f.position.z=.621*z
+ }
+ function equipActor(r,a,i){
+  const slot=r.slots.find(s=>s.id===a.id);
+  if(slot)slot.gun=i;
+  if(a.gun===i)return;
+  if(a.id===r.id){equipField(i);r.gun=i}
+  a.gun=i;a.lastShot=-3;a.rounds=guns[i].size;a.reload=0;a.aim=0;a.shout=0;
+  remoteKit(a)
+ }
+ function hostSwitch(r,a,i){
+  const slot=r.slots.find(s=>s.id===a.id);
+  if(!slot||!a.hp||!slot.paused||weapon(i)!==i||a.gone||a.gun===i){
+   send({k:'denied',round:r.round},a.id);return
+  }
+  equipActor(r,a,i);
+  send({k:'gear',id:a.id,gun:i,round:r.round});
+  report(r,'switch',a.id);
+  if(state==='paused'&&(dialog==='pause'||dialog==='swap'&&a.id===r.id))pausedMenu()
+ }
+ function gearUpdate(r,m){
+  if(m.k==='denied'){
+   r.pendingGun=null;if($('swapHint'))$('swapHint').textContent='未能换枪，请重新选择';return
+  }
+  const a=r.actors.get(m.id);
+  if(!a||a.gone||weapon(m.gun)!==m.gun)return;
+  if(a.id===r.id)r.pendingGun=null;
+  equipActor(r,a,m.gun);
+  if(state==='paused'&&(dialog==='pause'||dialog==='swap'&&a.id===r.id))pausedMenu()
+ }
+
  function pausedMenu(){
   const r=room;
   const ranks=[...r.actors.values()].filter(a=>!a.gone).sort((a,b)=>b.kills-a.kills).map(a=>'<div class="'+(a.id===r.id?'self':'')+'"><b>'+name(a.id)+'</b><span>'+guns[a.gun].name+'</span><em>'+a.kills+' / '+a.deaths+'</em></div>').join('');
-  show('pause','联机暂停','<div id="netMenu"><div class="netMeta"><b>'+label(r.mode)+'</b><span>击败 / 阵亡</span></div><div id="netSlots">'+ranks+'</div><p>全员暂停，继续后同步恢复。</p></div>'+btn('resume','继续行动')+btn('pset','设置','alt')+btn('abort',r.host?'解散房间':'退出房间','alt'));
-  $('resume').onclick=resume;$('pset').onclick=settings;
+  show('pause','联机暂停','<div id="netMenu"><div class="netMeta"><b>'+label(r.mode)+'</b><span>击败 / 阵亡</span></div><div id="netSlots">'+ranks+'</div><div class="pauseActions">'+btn('resume','继续行动','netGold')+btn('swapGun','换枪 · '+guns[r.gun].name,'alt')+btn('pset','设置','alt')+btn('abort',r.host?'解散房间':'退出房间','alt')+'</div>'+archive(r)+'<p>全员暂停，继续后同步恢复。</p></div>');
+  $('resume').onclick=resume;$('pset').onclick=settings;$('swapGun').onclick=fieldArsenal;
   $('abort').onclick=()=>{show('abort',r.host?'确认解散房间？':'确认退出房间？',btn('giveup','确认退出')+btn('cancel','取消','alt'));$('giveup').onclick=()=>leave();$('cancel').onclick=pausedMenu}
  }
  const spawns=[[0,33],[1,-23],[-33,6],[32,6],[-18,-17],[19,14],[-18,32],[23,-32]];
@@ -1321,15 +1655,17 @@ const lan=(()=>{
   }
   const p=closestFloor({x:pt[0],z:pt[1]},5)||{x:0,z:33};
   Object.assign(a,{x:p.x,z:p.z,yaw:Math.atan2(-p.x,p.z),pitch:-.045,height:0,crouch:0,walk:0,running:0,aim:0,hp:100,med:3,armor:0,life:a.life+1,spawn:r.clock+(first?0:2),revive:0,moved:r.clock,lastShot:-3,rounds:guns[a.gun].size,noisePulse:null,soundT:0});
+  a.inputSeq=0;a.poseTick=0;a.fireLog=[];a.fireCredit=0;a.motion=null;a.diverged=0;
   if(a.id===r.id)spawnLocal(a)
  }
  function spawnLocal(a){
-  const g=game;clearInput();resetMotor(g);initTravel(g);
+  const g=game;restoreView(g);g.magazines=[];clearInput();resetMotor(g);initTravel(g);
   Object.assign(g,{x:a.x,z:a.z,yaw:a.yaw,pitch:a.pitch,hp:100,med:3,ammo:g.gun.size,reserve:g.gun.size*12,cd:0,action:null,hurt:0,hit:0,aim:0,recoil:0,stamina:100,pendingPitch:0,pendingYaw:0,killT:0,lastShotTime:-2});
   if(state==='playing')gyro.play()
  }
  function setup(g){
   const r=room;
+  r.realign=false;r.inputTime=0;r.frameId=0;r.hitId=0;r.seenHits=new Set();r.frames=[];r.frameAt=0;
   g.gun={...guns[r.gun]};g.maxArmor=g.armor=0;g.speed=1;g.vault={open:true};g.redT=0;
   g.guards=[];g.crates=[];g.people=[];resetMotor(g);initTravel(g);
   if(r.mode==='pve'){
@@ -1343,7 +1679,7 @@ const lan=(()=>{
    r.actors.set(s.id,a);place(a,true);
    if(s.id!==r.id){
     const e=a.mesh=guard(a.x,a.z,s.id+1);e.hp=e.base=100;e.reloadDuration=1.55;e.aimPose=.65;
-    e.p.traverse(o=>o.castShadow=false);g.people.push(e)
+    e.p.traverse(o=>o.castShadow=false);g.people.push(e);remoteKit(a)
    }
   }
  }
@@ -1353,19 +1689,43 @@ const lan=(()=>{
   [a.x,a.z,a.yaw,a.pitch,a.height,a.crouch,a.walk,a.running,a.aim,a.reload]=p;
   a.crouched=a.crouch>.5
  }
+ // Estimate from source time, not packet arrival time. Limit dead reckoning
+ // to a fraction of a stride and stop when packets stop, or at a wall.
+ function motionSample(a,x,z,t){
+  const prev=a.motion,dt=prev?t-prev.t:0;
+  let vx=0,vz=0;
+  if(dt>.008&&dt<.28){
+   const dx=x-prev.x,dz=z-prev.z;
+   if(dx*dx+dz*dz<81*dt*dt){vx=dx/dt;vz=dz/dt}
+  }
+  a.motion={x,z,vx,vz,t,at:performance.now()}
+ }
+ function projected(a,now){
+  const v=a.motion;
+  if(!v||(!v.vx&&!v.vz))return a;
+  const dt=clamp((now-v.at)*.001,0,.075);
+  const x=a.x+v.vx*dt,z=a.z+v.vz*dt;
+  return occupied(x,z,a.height,.31)?a:{x,z}
+ }
  function hideActor(a){if(a.mesh)a.mesh.p.visible=false}
  function animate(e,x,z,yaw,pace,crouch,pitch,aim,flash,dt,height=0){
-  const d=Math.hypot(x-e.x,z-e.z),ease=d>3?1:1-Math.exp(-dt*28);
+  const d=Math.hypot(x-e.x,z-e.z),ease=d>2?1:1-Math.exp(-dt*32);
+  yaw=e.face+wrap(yaw-e.face)*ease;
   e.x+=(x-e.x)*ease;e.z+=(z-e.z)*ease;e.face=yaw;e.p.rotation.y=pi-yaw;e.pace+=pace*dt*10;e.stance=crouch;e.aimPitch=-pitch;e.aimPose=aim;e.flash=flash;
   poseRanger(e,pace,dt);e.p.position.y=height
  }
  function drawActors(dt){
   const r=room;if(!r||!r.localReady)return;
+  const now=performance.now();
   for(const a of r.actors.values()){
    const e=a.mesh;if(!e)continue;
-   e.p.visible=!a.gone&&a.hp>0;if(!e.p.visible)continue;
+   if(a.gone){e.p.visible=false;if(e.shade)e.shade.visible=false;continue}
+   if(a.hp<=0){fallRanger(e,dt,a);continue}
+   if(e.fall)restoreRanger(e,a);
+   e.p.visible=true;
    e.reloadT=a.reload?.7:0;e.hp=a.hp;
-   animate(e,a.x,a.z,a.yaw,a.walk,a.crouch,a.pitch,.65+.35*a.aim,a.shout-r.clock,dt,a.height)
+   const v=projected(a,now);
+   animate(e,v.x,v.z,a.yaw,a.walk,a.crouch,a.pitch,.65+.35*a.aim,a.shout-r.clock,dt,a.height)
   }
   if(!r.host)for(const e of game.guards){
    const p=e.net;if(!p||!e.hp)continue;
@@ -1395,36 +1755,120 @@ const lan=(()=>{
   if(a.id===r.id){clearInput();game.action=null}
  }
  function feedback(m){
-  const g=game;
+  const g=game,r=room;
+  if(!Number.isSafeInteger(m.hitId)||m.hitId<1||r.seenHits.has(m.hitId)||m.hitId<=r.hitId-64)return;
+  r.hitId=Math.max(r.hitId,m.hitId);r.seenHits.add(m.hitId);
+  if(r.seenHits.size>64)for(const id of r.seenHits)if(id<=r.hitId-64)r.seenHits.delete(id);
+  // A reliable hit can overtake the next world frame on a separate channel.
+  if(!r.host&&m.dead&&Number.isSafeInteger(m.kills)&&m.kills>=0){
+   const killer=r.actors.get(m.by);if(killer)killer.kills=Math.max(killer.kills,m.kills)
+  }
+  if(!r.host&&!m.mob){
+   const a=r.actors.get(m.to);
+   if(a&&a.life===m.life&&m.hitId>(a.damageId||0)&&Number.isFinite(m.hp)&&m.hp>=0&&m.hp<=100){
+    a.damageId=m.hitId;a.hp=m.hp;
+    if(!a.hp&&Number.isFinite(m.revive))a.revive=m.revive;
+    if(a.id===r.id){g.hp=a.hp;if(!a.hp){clearInput();g.action=null}}
+   }
+  }
+  if(m.dead){
+   logKill(room,m);
+   if(m.to===r.id&&!m.mob&&m.life===r.actors.get(r.id)?.life){
+    const by=r.actors.get(m.by);
+    markDown(g,by?name(m.by):m.boss?'港督':'守卫',m.from,m.head,by?guns[by.gun].name:'')
+   }
+  }
+  if(m.dead&&Number.isFinite(m.from)){
+   const victim=m.mob?game.guards[m.to]:r.actors.get(m.to)?.mesh;
+   if(victim&&!victim.fall)victim.fallFrom=m.from
+  }
   if(m.by===room.id){
    g.hit=.14;g.critical=!!m.head;g.lethal=!!m.dead;tone(1500,.09,.13,490,.04);
-   if(m.dead){g.killT=1.5;g.killText=m.mob?'击败守卫':'击败对手';g.kills=m.kills}
+   if(m.dead){confirmedKill(g,m.mob?(game.guards[m.to]?.boss?'港督':'守卫'):name(m.to),m.head);g.killText=m.mob?'击败守卫':'击败对手';g.kills=room.actors.get(room.id).kills}
   }
-  if(m.to===room.id&&!m.mob){g.hurt=.52;g.from=Number.isFinite(m.from)?m.from:0;tone(125,.2,.2,42)}
+  if(m.to===room.id&&!m.mob&&m.life===room.actors.get(room.id)?.life){g.hurt=.52;g.from=Number.isFinite(m.from)?m.from:0;tone(125,.2,.2,42)}
   if(m.mob&&game.guards[m.to]){const e=game.guards[m.to];e.hit=.22;e.lastHit=Number(m.damage)||0}
  }
- function hit(by,to,damage,head,mob,from){
-  const m={k:'hit',round:room.round,by:by?.id??-1,to:mob?game.guards.indexOf(to):to.id,damage,head,mob,dead:to.hp<=0,kills:by?.kills||0,from};
-  feedback(m);send(m)
+ function hit(by,to,damage,head,mob,from,boss){
+  const m={k:'hit',round:room.round,hitId:++room.hitId,hp:to.hp,life:to.life,revive:to.revive,by:by?.id??-1,to:mob?game.guards.indexOf(to):to.id,damage,head,mob,dead:to.hp<=0,kills:by?.kills||0,from};
+  if(boss)m.boss=true;feedback(m);send(m)
  }
  function hurt(a,e,damage){
   if(!a.hp||a.spawn>room.clock)return;
-  a.hp=Math.max(0,a.hp-damage);if(!a.hp)death(a);hit(null,a,damage,false,false,bearing(a,e))
+  a.hp=Math.max(0,a.hp-damage);if(!a.hp)death(a);hit(null,a,damage,false,false,bearing(a,e),e.boss)
  }
- function resolveShot(a,yaw,pitch){
+ const fixed=n=>Math.round(n*1000)/1000;
+ function input(r,a,k){
+  return {k,round:r.round,life:a.life,seq:++a.inputSeq,tick:fixed(r.inputTime),p:pose(game)}
+ }
+ function acceptInput(r,a,m){
+  if(!validPose(m.p)||!Number.isSafeInteger(m.seq)||m.seq<1||!Number.isFinite(m.tick)||m.tick<0)return;
+  const late=m.seq<=a.inputSeq;
+  if(late&&(m.k!=='shot'||a.inputSeq-m.seq>24||a.poseTick-m.tick>.6))return;
+  if(!late&&m.tick<a.poseTick)return;
+  if(m.k==='shot'&&(m.gun!==a.gun||!Number.isFinite(m.yaw)||!Number.isFinite(m.pitch)||Math.abs(wrap(m.yaw-m.p[2]))>=.08||Math.abs(m.pitch-m.p[3])>=.08))return;
+  const elapsed=clamp(Math.max(r.clock-a.moved,Math.abs(m.tick-a.poseTick)),0,.65);
+  if(Math.hypot(a.x-m.p[0],a.z-m.p[1])>elapsed*9+1.4||occupied(m.p[0],m.p[1],m.p[4],.31))return;
+  if(!late){
+   motionSample(a,m.p[0],m.p[1],m.tick);setPose(a,m.p);
+   a.moved=r.clock;a.poseTick=m.tick;a.inputSeq=m.seq
+  }
+  if(m.k==='shot')resolveShot(a,m.yaw,m.pitch,m)
+ }
+ // Reconstruct only the pose that the shooter could have seen, within a
+ // measured, capped RTT. Health, spawn protection and score stay authoritative.
+ function observed(r,a,m){
+  if(!m||!Number.isFinite(m.seen)||!r.frames.length)return null;
+  const lag=clamp((r.peers.get(a.id)?.rtt||160)*.001+.09,.085,.36);
+  const at=clamp(m.seen,r.clock-lag,r.clock),frames=r.frames;
+  for(let i=frames.length-1;i>=0;i--){
+   const lo=frames[i];if(lo.t>at)continue;
+   const hi=frames[i+1];
+   return {lo,hi,f:hi?clamp((at-lo.t)/(hi.t-lo.t||1),0,1):0}
+  }
+  return null
+ }
+ function historical(sample,b,id,mob){
+  if(!sample)return b;
+  const q=mob?sample.lo.bots[id]:sample.lo.people.find(p=>p[0]===id);
+  if(!q||(!mob&&q[5]!==b.life))return b;
+  const u=mob?sample.hi?.bots[id]:sample.hi?.people.find(p=>p[0]===id);
+  const p=mob?q:q[1],n=mob?u:u?.[1],f=n&&(mob||u[5]===b.life)&&Math.hypot(n[0]-p[0],n[1]-p[1])<2?sample.f:0;
+  const at=i=>f?p[i]+(n[i]-p[i])*f:p[i];
+  return {x:at(0),z:at(1),height:mob?0:at(4),crouch:at(5),stance:at(5)}
+ }
+ function resolveShot(a,yaw,pitch,m){
   const r=room,w=guns[a.gun];
-  if(!a.hp||r.clock-a.lastShot<w.delay-.032)return;
-  if(r.clock-a.lastShot>=w.load)a.rounds=w.size;
-  if((a.rounds??w.size)<=0)return;
+  if(!a.hp)return;
+  if(m){
+   // Fire cadence follows the simulation tick. A short budget absorbs
+   // packet bunching but prevents building up unlimited shots while idle.
+   if(a.fireGun!==a.gun||a.lastShot<0){a.fireLog=[];a.fireCredit=0;a.fireGun=a.gun}
+   if(a.fireLog.some(f=>f.seq===m.seq||Math.abs(f.tick-m.tick)<w.delay-.032))return;
+   const credit=Math.min(w.delay+Math.min(.22,w.delay*2),a.fireCredit+r.clock-a.lastShot);
+   if(credit<w.delay-.025)return;
+   const previous=a.fireLog.at(-1);
+   if(r.clock-a.lastShot>=w.load||previous&&m.tick-previous.tick>=w.load&&r.clock-a.lastShot>=w.load-.25)a.rounds=w.size;
+   if(a.rounds<=0)return;
+   a.fireCredit=credit-w.delay;
+   a.fireLog.push({seq:m.seq,tick:m.tick});if(a.fireLog.length>24)a.fireLog.shift()
+  }else{
+   if(r.clock-a.lastShot<w.delay-.032)return;
+   if(r.clock-a.lastShot>=w.load)a.rounds=w.size;
+   if((a.rounds??w.size)<=0)return
+  }
   a.rounds=(a.rounds??w.size)-1;
   a.lastShot=r.clock;a.spawn=0;a.shout=r.clock+.09;a.soundT=.6;a.noisePulse={x:a.x,z:a.z,at:r.clock};
-  const dx=Math.sin(yaw),dz=-Math.cos(yaw),dy=Math.tan(pitch),y=eyeY(a);
-  let reach=wallRay(a.x,y,a.z,dx,dy,dz,100),victim,head=false;
-  const mob=r.mode==='pve';
-  for(const b of mob?game.guards:r.actors.values()){
+  const origin=m?{x:m.p[0],z:m.p[1],height:m.p[4],crouch:m.p[5]}:a;
+  const dx=Math.sin(yaw),dz=-Math.cos(yaw),dy=Math.tan(pitch),y=eyeY(origin);
+  let reach=wallRay(origin.x,y,origin.z,dx,dy,dz,100),victim,head=false;
+  const mob=r.mode==='pve',sample=observed(r,a,m);
+  for(const [id,b] of (mob?game.guards:r.actors).entries()){
    if(b===a||b.hp<=0||b.gone||b.spawn>r.clock)continue;
-   const x=b.x-a.x,z=b.z-a.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx);
-   const h=(y+dy*d-(b.height||0))/(b.boss?1.07:1)+(mob?.36*b.stance:.63*b.crouch);
+   const shown=!m&&!mob&&b.mesh?.p.visible&&dist(b.mesh,b)<.65;
+   const point=historical(sample,b,id,mob);
+   const x=(shown?b.mesh.x:point.x)-origin.x,z=(shown?b.mesh.z:point.z)-origin.z,d=x*dx+z*dz,side=Math.abs(x*dz-z*dx);
+   const h=(y+dy*d-(point.height||0))/(b.boss?1.07:1)+(mob?.36*point.stance:.63*point.crouch);
    if(d<=.01||d>=reach||h<.02||h>1.94||side>(h>1.51?.245:.41))continue;
    reach=d;victim=b;head=h>1.52
   }
@@ -1437,9 +1881,12 @@ const lan=(()=>{
   hit(a,victim,damage,head,mob,bearing(victim,a))
  }
  function shot(yaw,pitch){
-  const r=room,a=r.actors.get(r.id),p=pose(game);
-  if(r.host){setPose(a,p);resolveShot(a,yaw,pitch)}
-  else send({k:'shot',round:r.round,life:a.life,p,yaw,pitch})
+  const r=room,a=r.actors.get(r.id);
+  if(r.host){setPose(a,pose(game));resolveShot(a,yaw,pitch)}
+  else{
+   const age=r.frameAt?(performance.now()-r.frameAt)*.001:0;
+   send({...input(r,a,'shot'),gun:a.gun,yaw,pitch,seen:fixed(r.clock+clamp(age-.03,-.03,.055))})
+  }
  }
 
 
@@ -1447,37 +1894,71 @@ const lan=(()=>{
   const r=room;if(!r||!r.host||!r.localReady)return;
   const people=[...r.actors.values()].filter(a=>!a.gone).map(a=>[a.id,pose(a),a.hp,a.kills,a.deaths,a.life,a.revive,a.spawn,a.shout,a.med]);
   const bots=game.guards.map(e=>[e.x,e.z,e.face,e.hp,e.runSpeed||0,e.stance,e.aimPitch||0,e.aimPose,e.flash,e.alert,e.reloadT]);
-  const frame={k:'world',force,round:r.round,t:r.clock,pause:frozen(),people,bots};
-  send(JSON.parse(JSON.stringify(frame,(_,v)=>typeof v==='number'?Math.round(v*1000)/1000:v)))
+  // Round numeric arrays once rather than making a second JSON copy per frame.
+  for(const row of people){
+   row[1]=row[1].map(fixed);
+   for(let i=6;i<=8;i++)row[i]=fixed(row[i])
+  }
+  for(let i=0;i<bots.length;i++)bots[i]=bots[i].map(fixed);
+  const frame={k:'world',force,round:r.round,frameId:++r.frameId,hitId:r.hitId,t:fixed(r.clock),pause:frozen(),people,bots};
+  r.frames.push(frame);if(r.frames.length>16)r.frames.shift();
+  send(frame)
  }
  function applyWorld(r,m){
+  if(!Number.isSafeInteger(m.frameId)||m.frameId<=r.frameId||!Number.isSafeInteger(m.hitId)||m.hitId<0)return;
   if(!Array.isArray(m.people)||m.people.length>max||!Array.isArray(m.bots)||m.bots.length!==game.guards.length||!Number.isFinite(m.t)||m.t<r.clock-.005)return;
   if(!m.people.every(p=>Array.isArray(p)&&p.length===10&&r.actors.has(p[0])&&validPose(p[1])&&p.slice(2).every(Number.isFinite))||!m.bots.every(p=>Array.isArray(p)&&p.length===11&&p.every(Number.isFinite)))return;
+  if(!m.people.some(p=>p[0]===r.id))return;
+  r.frameId=m.frameId;r.frameAt=performance.now();
   r.clock=m.t;r.playersPaused=!!m.pause;
   for(const a of r.actors.values())a.gone=true;
   for(const [id,p,hp,kills,deaths,life,revive,spawn,shout,med] of m.people){
    const a=r.actors.get(id),fresh=a.life!==life;
-   if(id!==r.id||fresh)setPose(a,p);
+   if(fresh){a.inputSeq=0;a.motion=null;a.damageId=0}
+   if(id!==r.id){motionSample(a,p[0],p[1],m.t);setPose(a,p)}
+   else{
+    if(fresh)setPose(a,p);
+    else if(hp>0){
+     // Keep local input immediate. Only correct a large persistent divergence
+     // or the first accepted frame after a confirmed reconnection.
+     const error=Math.hypot(game.x-p[0],game.z-p[1]);
+     const threshold=clamp(1.6+(r.peers.get(0)?.rtt||100)*.008,2.5,6);
+     if(error>threshold){if(!a.diverged)a.diverged=r.frameAt}else a.diverged=0;
+     if(r.realign||a.diverged&&r.frameAt-a.diverged>700){
+      Object.assign(game,{x:p[0],z:p[1],height:p[4],vx:0,vz:0,vy:0});a.diverged=0
+     }
+    }
+    r.realign=false
+   }
    if(shout>a.shout&&id!==r.id&&dist(a,game)<35)bang(false);
    if(id===r.id&&a.hp>0&&hp<=0){clearInput();game.action=null}
-   Object.assign(a,{hp,kills,deaths,life,revive,spawn,shout,med,gone:false});
+   const ahead=!fresh&&(a.damageId||0)>m.hitId;
+   if(!ahead)a.damageId=m.hitId;
+   Object.assign(a,{hp:ahead?a.hp:hp,kills:Math.max(a.kills,kills),deaths,life,revive:ahead?a.revive:revive,spawn,shout,med,gone:false});
    if(id===r.id&&fresh)spawnLocal(a)
   }
   for(let i=0;i<m.bots.length;i++){
    const e=game.guards[i],p=e.net=m.bots[i];
    if(p[8]>e.flash&&dist(e,game)<28)bang(false);
-   e.hp=p[3];e.flash=p[8];e.alert=p[9];e.reloadT=p[10];if(!e.hp)e.p.visible=e.shade.visible=false
+   e.hp=p[3];e.flash=p[8];e.alert=p[9];e.reloadT=p[10];if(!e.hp)e.f.visible=false
   }
   syncLocal()
  }
  function syncLocal(){
   const a=room.actors.get(room.id);game.hp=a.hp;game.kills=a.kills;game.med=a.med;game.t=room.clock
  }
- function live(){return room&&['load','play'].includes(room.stage)}
+ function live(){return room&&(['load','play'].includes(room.stage)||room.stage==='over'&&state==='finishing')}
+ function reviveInfo(){
+  const r=room;if(r?.stage!=='play')return null;
+  const a=r.actors.get(r.id);
+  const wait=!r.host&&(r.peers.get(0)?.lost||r.realign)?'正在恢复连接':frozen()?'等待继续':'';
+  return [Math.max(0,a.revive-r.clock),r.mode==='pve'?7:3,wait]
+ }
  function canAct(){return !live()||(!frozen()&&room.actors.get(room.id)?.hp>0&&room.clock>=0)}
  function step(dt){
   const r=room;
   if(!r.localReady||frozen())return false;
+  r.inputTime+=dt;
   const a=r.actors.get(r.id);
   if(r.host){
    r.clock+=dt;
@@ -1489,21 +1970,20 @@ const lan=(()=>{
    if(a.hp>0)setPose(a,pose(game));
    if(r.mode==='pve'){
     for(const e of game.guards){
-     if(e.hp<=0)updateEnemy(e,dt,game);
-     else{
+     if(e.hp>0){
       if(!e.focusAt||r.clock>e.focusAt||!e.victim?.hp||e.victim.gone){e.victim=target(e);e.focusAt=r.clock+.16}
       if(e.victim)updateEnemy(e,dt,e.victim)
      }
     }
    }
    const why=r.mode==='pve'?(game.guards.every(e=>e.hp<=0)?'clear':[...r.actors.values()].every(b=>b.gone||b.hp<=0)?'wipe':''):[...r.actors.values()].some(b=>!b.gone&&b.kills>=5)?'score':'';
-   if(why||r.clock>=r.limit){snapshot(true);results(why||'time');return false}
+   if(why||r.clock>=r.limit){syncLocal();snapshot(true);results(why||'time');return false}
   }else for(const e of game.guards)e.hit=Math.max(0,e.hit-dt);
   syncLocal();
   const now=performance.now();
   if(now>=r.next){
-   r.next=now+40;
-   if(r.host)snapshot();else if(a.hp>0)send({k:'pos',round:r.round,life:a.life,p:pose(game)})
+   r.next=now+(r.host?32:28);
+   if(r.host)snapshot();else if(a.hp>0)send(input(r,a,'pos'))
   }
   if(!game.reserve&&!game.ammo){game.reserve=game.gun.size*3;msg('已补充备用弹药',green)}
   if(a.hp<=0){game.hurt=0;game.hit=0;game.muzzle=0;return false}
@@ -1512,12 +1992,19 @@ const lan=(()=>{
  function results(why){
   const r=room;if(!r||r.stage==='over')return;
   r.stage='over';if(r.host)send({k:'done',round:r.round,why});
+  if(why!=='time'&&state==='playing'&&(!game.hp||game.award&&performance.now()-game.award.at<1000)){
+   state='finishing';clearInput();if(document.pointerLockElement)document.exitPointerLock();
+   setTimeout(()=>{if(room===r&&r.stage==='over'&&state==='finishing')scoreboard(r,why)},1300);return
+  }
+  scoreboard(r,why)
+ }
+ function scoreboard(r,why){
   state='result';waitingTurn='';$('turnScreen').hidden=true;clearInput();hideRelic();if(document.pointerLockElement)document.exitPointerLock();
   const list=[...r.actors.values()].filter(a=>!a.gone).sort((a,b)=>b.kills-a.kills||a.deaths-b.deaths);
   const winners=list.filter(a=>a.kills===list[0]?.kills);
   const title=r.mode==='pve'?(why==='clear'?'协同清剿成功':why==='time'?'行动超时':'小队全员阵亡'):winners.length>1?'本局平分':winners[0]?.id===r.id?'对战胜利':'对战结束';
-  show('result',title,'<div id="netMenu"><div class="netMeta"><b>'+label(r.mode)+'</b><span>击败 / 阵亡</span></div><div id="netSlots">'+list.map(a=>'<div class="'+(a.id===r.id?'self':'')+'"><b>'+name(a.id)+(a.id===r.id?' · 我':'')+'</b><span>'+guns[a.gun].name+'</span><em>'+a.kills+' / '+a.deaths+'</em></div>').join('')+'</div><div class="netActions">'+actions('out','离开房间')+actions('again','再来一局','netGold')+'</div><div id="netInfo" role="status">联机战绩独立，不影响单人仓库</div></div>',false);
-  $('out').onclick=()=>leave();$('again').onclick=()=>{
+  show('result',title,'<div id="netMenu"><div class="netMeta"><b>'+label(r.mode)+'</b><span>击败 / 阵亡</span></div><div id="netSlots">'+list.map(a=>'<div class="'+(a.id===r.id?'self':'')+'"><b>'+name(a.id)+(a.id===r.id?' · 我':'')+'</b><span>'+guns[a.gun].name+'</span><em>'+a.kills+' / '+a.deaths+'</em></div>').join('')+'</div>'+archive(r)+'<div class="netActions">'+actions('out','离开房间')+actions('again','再来一局','netGold')+'</div><div id="netInfo" role="status">联机战绩独立，不影响单人仓库</div></div>',false);
+  $('out').onclick=()=>leave();if(r.slots.length<2)$('again').disabled=true;$('again').onclick=()=>{
    $('again').disabled=true;info('等待其他玩家确认…');
    if(r.host){r.slots[0].again=true;rematch()}else send({k:'again',round:r.round})
   }
@@ -1534,6 +2021,7 @@ const lan=(()=>{
   const r=room,a=r.actors.get(r.id),people=[...r.actors.values()].filter(b=>!b.gone),coop=r.mode==='pve';
   txt(clock(Math.ceil(Math.max(0,r.limit-r.clock))),mx,top+12,small?19:25,white);
   txt(coop?'PvE · 剩余 '+game.guards.filter(e=>e.hp>0).length:'PvP · '+a.kills+' / 5',mx,top+38,small?13:16,coop?green:gold);
+  const [networkLabel,ink]=linkText(r);txt(networkLabel,mx,top+78,small?11:13,ink);
   txt(coop?'存活 '+people.filter(b=>b.hp>0).length+' / '+people.length:'领先 '+Math.max(0,...people.map(b=>b.kills))+' 分',mx,top+59,small?12:14,white);
  }
  function overlay(c,w,h,txt,rect,screen){
@@ -1543,10 +2031,11 @@ const lan=(()=>{
    const [u,v,ok]=screen(b.mesh,2.15+b.height-b.crouch*.34);
    if(!ok||!coop&&(!rayOpen(game,eyeY(game),b,eyeY(b))||dist(b,game)>36))continue;
    const ink=coop?green:red;
-   txt((coop?'队友 ':'敌方 ')+(b.id+1)+' · '+Math.round(dist(b,game))+'m',u,v-11,12,ink,'center');
+   txt(name(b.id)+' · '+Math.round(dist(b,game))+'m',u,v-11,12,ink,'center');
    rect(u-22,v,44,4,'#021019cf');rect(u-22,v,.44*b.hp,4,ink)
   }
-  const note=r.stage==='load'?'等待全员完成部署':frozen()?'有玩家暂停 · 等待继续':!a.hp?'复活倒计时  '+Math.ceil(a.revive-r.clock)+' 秒':a.spawn>r.clock?'出生保护 · 开火解除':'';
+  if(r.stage==='play')drawFeed(c,w,h,txt,rect,r);
+  const note=r.stage==='load'?'等待全员完成部署':!r.host&&(r.peers.get(0)?.lost||r.realign)?'网络恢复中 · 保留席位 45 秒':frozen()?'有玩家暂停 · 等待继续':!a.hp?'复活倒计时  '+Math.ceil(a.revive-r.clock)+' 秒':a.spawn>r.clock?'出生保护 · 开火解除':'';
   if(note){rect(w/2-114,h*.32-18,228,36,'#061826e6');txt(note,w/2,h*.32,15,gold,'center')}
  }
 
@@ -1562,9 +2051,8 @@ const lan=(()=>{
   window.addEventListener('pagehide',()=>{if(room)leave();else if(net)dispose()});
   window.addEventListener('pageshow',e=>{if(e.persisted&&dialog==='network'&&!room)home()})
  }
- return {boot,live,leave,dispose,setup,loaded,step,shot,hurt,medic,canAct,drawActors,hud,icons,overlay,pauseLocal,pausedMenu,
-  gun:()=>live()?room.gun:pref.gun,has:()=>!!room,mode:()=>room?.mode,phase:()=>room?.stage}
+ return {boot,live,reviveInfo,leave,dispose,setup,loaded,step,shot,hurt,medic,canAct,drawActors,hud,icons,overlay,pauseLocal,pausedMenu,
+  switchGun,gun:()=>live()?(game?.fieldGun!=null&&state!=='loading'?game.fieldGun:room.gun):(['playing','paused'].includes(state)?game?.fieldGun??pref.gun:pref.gun),has:()=>!!room,mode:()=>room?.mode,phase:()=>room?.stage}
 })();
 lan.boot();
-
 window.gameReady=true;

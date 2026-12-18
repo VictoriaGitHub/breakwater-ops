@@ -94,9 +94,10 @@ bind('sell',v=>{let i=+v,[name,,slot]=shop[i];confirmSell(name,'出售可得 '+m
 bind('cashout',v=>{let o=stash[+v],name=lootBook[o.id][0];let sell=()=>{if(!stash.includes(o))return;stash.splice(stash.indexOf(o),1);pref.funds+=o.val;done('已出售 '+name+'　+'+money(o.val))};if(o.id>=6)confirmSell(name,'这是大红藏品。出售可得 '+money(o.val)+'，图鉴仍会保留。',sell);else sell()});
 if($('sellAll'))$('sellAll').onclick=()=>unchanged()&&confirmSell('非大红物资 × '+regular.length,'合计 '+money(sumItems(regular))+'，大红将继续保存在仓库中。',()=>{pref.stash=stash.filter(o=>o.id>=6);pref.funds+=sumItems(regular);done('批量出售完成　+'+money(sumItems(regular)))})
 }
+function modifiedGun(base,mod){const gun={...base};if(mod===2){gun.size=Math.ceil(gun.size*1.25);gun.load*=.6}else if(mod===3)gun.dmg=Math.round(gun.dmg*1.35);else if(mod===7){gun.dmg=Math.round(gun.dmg*1.2);gun.delay/=1.3;gun.kick*=.55}return gun}
 function loadKit(g){pullProgress();
 let [armor,mod,util]=pref.worn;g.maxArmor=g.armor=armor===0?35:armor===1?90:armor===6?125:0;g.speed=armor===1?.94:1;g.reactive=armor===6;g.radar=util===5;g.treasure=util===8;g.medic=util===4;
-if(g.medic)g.med+=2;g.gun={...g.gun};if(mod===2){g.gun.size=Math.ceil(g.gun.size*1.25);g.gun.load*=.6}else if(mod===3)g.gun.dmg=Math.round(g.gun.dmg*1.35);else if(mod===7){g.gun.dmg=Math.round(g.gun.dmg*1.2);g.gun.delay/=1.3;g.gun.kick*=.55}
+if(g.medic)g.med+=2;g.fieldMod=mod;g.gun=modifiedGun(g.gun,mod);
 g.ammo=g.gun.size;g.reserve=g.ammo*5;g.jobId=pref.jobs;g.job=currentJob();g.bonus=0;g.redT=0;
 }
 function secureArea(g){
